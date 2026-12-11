@@ -8,7 +8,7 @@ ExcelやCSVの表を読み込み、やりたいことを選ぶだけで、ChatGP
 
 ## ▶ 使ってみる
 
-**https://YOUR-NAME.github.io/macro-shiji/**
+**https://fmrnnzz6414.github.io/macro-shiji/**
 
 <!-- 公開後、YOUR-NAME をGitHubのユーザー名に書き換えてください -->
 
@@ -82,4 +82,4 @@ AIにマクロを頼んでも動かない一番の理由は、**AIが表の中�
 
 ---
 
-作者：YOUR-NAME ／ ご意見・不具合報告は [Issues](../../issues) からどうぞ
+作者：fmrnnzz6414 ／ ご意見・不具合報告は [Issues](../../issues) からどうぞ
