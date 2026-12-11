@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>AIマクロ指示メーカー</title>
+<meta name="claude:search" content="ExcelやCSVの表をブラウザで読み込み、シート名・見出しの位置・列の型・結合セル・小計行などを自動で解析し、集計・抽出・表記の統一・チェックなどやりたいことを選ぶだけで、ChatGPTやClaudeなどのAIにExcel VBA（マクロ）を書かせるための指示文を作るツール。値は伏せ字にして渡せる。マクロの貼り付け先や.xlsmでの保存など初心者向けの導入ガイド付き。外部と通信しないオフラインツール。">
+<style>
+/* VOICE: 事務的で落ち着いた業務ツール。IDEA: 表に「付せん」を貼ってAIに渡す。PICTURE: 読み込んだ表に、見出し・データ・気になる行を色分けしたプレビュー。
+   COLOUR: 若葉色の地 + 深緑のインク + 一点だけのオレンジ。TYPE: OS標準の日本語ゴシック。LAYOUT: 上から順に 表→やりたいこと→仕上がり→指示文→導入。 */
+:root{color-scheme:light dark;--bg:light-dark(#e8f3ea,#0a2215);--card:light-dark(#ffffff,#10301f);--ink:light-dark(#0c2818,#e2f2e6);--sub:light-dark(#4a6553,#9cbaa5);--line:light-dark(#c6ddcc,#23503a);--hot:#f2600c;--ok:light-dark(#0b7a4b,#3fd49b);--ng:light-dark(#b8341f,#ff8a73);
+  --g-hd:light-dark(#d9e8ff,#1c3a66);--g-dt:light-dark(#eaf7ee,#143a25);--g-wn:light-dark(#ffeeb0,#5a4a0e);--g-ti:light-dark(#eef0ee,#1f2a24);--g-sb:light-dark(#ffe1cf,#5a2c12)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Yu Gothic UI","Meiryo UI",Meiryo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 10px;text-wrap:balance}h2{font-size:22px;margin:0 0 6px;line-height:1.3;display:flex;align-items:center;gap:10px}h3{font-size:17px;margin:18px 0 6px}
+p{margin:0 0 10px}.sub{color:var(--sub);font-size:14px}.hide{display:none!important}
+button,.btn{font:inherit;font-size:15px;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+input,select,textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);color:var(--ink);min-height:44px}
+input[type=checkbox],input[type=radio]{min-height:0;width:18px;height:18px;accent-color:var(--hot);flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:#0c2818;color:#e2f2e6}.top .sub{color:#9cbaa5}.lock{display:inline-block;margin-top:6px;font-size:14px;border:1px solid #2c5a40;border-radius:999px;padding:4px 12px}
+.drop{margin-top:20px;border:2px dashed #3f7a56;border-radius:16px;padding:24px;display:grid;gap:12px;justify-items:start;background:#103421}
+.drop.on{border-color:var(--hot)}.drop b{font-size:18px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.top button.ghost,.top .ghost{background:transparent;color:#e2f2e6;border-color:#3f7a56}.top .light{background:#e2f2e6;color:#0c2818;border-color:#e2f2e6;display:inline-flex;align-items:center}
+#err{color:#ffb39a;font-weight:600}
+#pasteP{width:100%;display:grid;gap:10px;background:#0c2818;border:1px solid #2c5a40;border-radius:12px;padding:14px}#pasteP textarea{width:100%;font-size:14px}
+#pasteP label{display:grid;gap:4px;font-size:14px;color:#9cbaa5}
+.top a{color:#ffc19c}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>AIマクロ指示メーカー</h1>
+  <p>ExcelやCSVの表を読み込み、やりたいことを選ぶだけで、<b>AIにExcelマクロ（VBA）を書いてもらう指示文</b>ができます。シート名・見出しの位置・列の型・小計行まで自動で書き込むので、AIが一度で動くコードを書きやすくなります。</p>
+  <span class="lock">🔒 ファイルは外部に送信しません（ブラウザの中だけで解析・AIに渡す値は伏せ字にできます）</span>
+  <div class="drop" id="drop">
+    <b>表のファイルを入れる</b>
+    <span class="sub">.xlsx / .xlsm / .csv。Googleスプレッドシートは「ファイル → ダウンロード → Microsoft Excel (.xlsx)」で保存したものを入れてください。ここにドラッグするか、ボタンで選んでください。</span>
+    <div class="row"><label class="btn light">ファイルを選ぶ<input id="file" type="file" accept=".xlsx,.xlsm,.xltx,.xltm,.csv,.tsv,.txt,.xls,.xlsb" hidden></label><button id="pasteBtn" class="ghost">表を貼り付ける</button></div>
+    <div id="pasteP" class="hide">
+      <span class="sub">ExcelやGoogleスプレッドシートで表の範囲（見出しを含む）をコピーして、ここに貼り付けてください。</span>
+      <textarea id="pasteT" rows="6" placeholder="ここに貼り付け（Ctrl+V / ⌘+V）"></textarea>
+      <div class="row"><label>シート名<input id="pasteN" value="Sheet1" maxlength="31"></label><label>コピーした範囲の左上のセル<input id="pasteA" value="A1" size="6"></label><button id="pasteGo" class="light">この表を読み込む</button></div>
+    </div>
+    <div class="row"><span class="sub">デモで試す（架空のデータ）：</span><button class="ghost" data-demo="sales">売上明細</button><button class="ghost" data-demo="exp">経費精算</button><button class="ghost" data-demo="att">勤怠</button></div>
+    <span id="err" role="status"></span>
+  </div>
+  <p class="sub" style="margin-top:14px">使い方：① 表を確かめる → ② やりたいことを選ぶ → ③ 仕上がりを選ぶ → ④ 指示文をAIに貼る → ⑤ できたコードをExcelに入れる　<a href="#guide">コードの入れ方だけ見る</a></p>
+</div></header>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.5vw,28px);margin-bottom:20px}
+.no{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--hot);color:#fff;font-size:15px;font-weight:700;flex:none}
+.hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.sel{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:10px 0}.sel label{display:grid;gap:4px;font-size:14px;color:var(--sub)}
+.fld{display:grid;gap:6px;margin:0 0 14px;font-size:14px;color:var(--sub)}.fld>span:first-child{font-weight:600}.fl{display:grid;gap:4px;margin:0 0 12px;font-size:14px;color:var(--sub)}
+.pills{display:flex;flex-wrap:wrap;gap:6px}.pill{min-height:38px;padding:4px 14px;border-radius:999px;font-size:14px;display:inline-flex;align-items:center;gap:6px}.pill[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pill small{font-size:12px;opacity:.8}
+.checks{display:grid;gap:4px}.checks.row2{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px}.checks label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);min-height:32px}
+.radio{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;color:var(--ink)}.radio label{display:flex;gap:6px;align-items:center;min-height:36px}
+.warn{color:var(--ng);font-size:14px;font-weight:600}.okc{color:var(--ok);font-size:14px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--sub);font-weight:600;white-space:nowrap}
+.gridw{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:440px}
+.grid{font-size:13px;width:auto;min-width:100%}.grid th,.grid td{padding:3px 8px;border:1px solid var(--line);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.grid thead th{position:sticky;top:0;background:var(--card);text-align:center;z-index:1}.grid tbody th{padding:0;background:var(--card);width:48px;position:sticky;left:0;z-index:1}.grid thead th:first-child{width:48px}
+.rn{min-height:26px;padding:0 8px;border:0;border-radius:0;font-size:12px;background:transparent;color:var(--sub);width:100%}.rn:hover{background:var(--line)}
+.grid tr.hh td{background:var(--g-hd);font-weight:700}.grid tr.dt td{background:var(--g-dt)}.grid tr.ti td,.grid tr.out td{background:var(--g-ti);color:var(--sub)}.grid tr.sb td{background:var(--g-sb)}.grid tr.bl td{background:repeating-linear-gradient(45deg,var(--g-ti) 0 6px,transparent 6px 12px)}
+.grid td.wn{background:var(--g-wn)!important;outline:2px solid var(--hot);outline-offset:-2px}.grid td.mg{font-style:italic}.grid td.fx::before{content:'ƒ ';color:var(--sub)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--sub);margin:8px 0}.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
+#notes{margin:10px 0;padding-left:1.2em}#notes li{margin:2px 0}
+.iss{display:inline-block;font-size:12.5px;border-radius:6px;padding:1px 8px;margin:1px 2px 1px 0;background:var(--g-ti)}.iss.w{background:var(--g-wn)}
+#colT select{min-height:36px;font-size:14px;padding:4px 6px}
+.cands{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:8px 0 6px}
+.cand{display:grid;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);min-height:96px;align-content:start}.cand:hover{border-color:var(--hot)}
+.cand b{font-size:15px;line-height:1.4}.ctag{justify-self:start;font-size:12px;color:#fff;background:var(--hot);border-radius:6px;padding:1px 8px}
+#det{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px}
+.fixes{display:grid;gap:10px;margin-bottom:12px}.fx{border:1px solid var(--line);border-radius:10px;padding:10px 12px}.fx>b{display:block;margin-bottom:4px}.fx>label{font-size:15px}
+.conds{display:grid;gap:8px}.cond{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px}.cond select,.cond input{min-height:40px;font-size:15px}
+.mini{min-height:40px;padding:4px 12px}.add{justify-self:start}
+@media(max-width:600px){.cond{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}table.stack{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--sub)}}
+.pvt th{background:var(--g-hd);color:var(--ink);border:1px solid var(--line)}.pvt td{border:1px solid var(--line)}
+.stepbar{display:flex;gap:6px;margin:10px 0 6px}.stepbar button{flex:1}.stepbar button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#out{width:100%;font-size:14px;line-height:1.55;font-family:"BIZ UDGothic","Yu Gothic UI",Meiryo,monospace}#out.flash{outline:3px solid var(--ok)}
+</style>
+<main id="main" class="band hide" style="padding-top:28px;padding-bottom:0"><div class="wrap">
+
+<section class="card">
+  <div class="hd"><h2><span class="no">1</span>表を確かめる</h2><button id="reset">ファイルを入れ直す</button></div>
+  <p class="sub" id="sum"></p>
+  <div class="fld"><span>マクロで使うシート</span><div class="pills" id="sheets"></div></div>
+  <div class="fld" id="refsW"><span>参考にするシート（マスタなど。構造だけを指示文に入れます）</span><div class="checks row2" id="refs"></div></div>
+  <div class="sel" style="max-width:640px"><label>見出しの行<select id="hdrSel"></select></label><label id="shNameW">Excelでのシート名<input id="shName" maxlength="31"></label></div>
+  <div class="gridw" id="grid"></div>
+  <div class="legend"><span><i style="background:var(--g-hd)"></i>見出し</span><span><i style="background:var(--g-dt)"></i>データ</span><span><i style="background:var(--g-sb)"></i>小計・合計の行</span><span><i style="background:var(--g-wn)"></i>気になる値（文字の日付・前後の空白など）</span><span><i style="background:var(--g-ti)"></i>使わない行</span><span>ƒ 数式</span><span>行番号を押すと、その行を見出しにできます</span></div>
+  <ul id="notes"></ul>
+  <h3>列の一覧（役割が違っていたら直してください）</h3>
+  <table class="stack"><thead><tr><th>列</th><th>見出し</th><th>型</th><th>役割</th><th>気づいたこと</th></tr></thead><tbody id="colT"></tbody></table>
+</section>
+
+<section class="card">
+  <h2><span class="no">2</span>やりたいことを選ぶ</h2>
+  <h3 style="margin-top:6px">この表でできること（おすすめ）</h3>
+  <div class="cands" id="cands"></div>
+  <h3>自分で選ぶ</h3>
+  <div class="pills" id="cats"></div>
+  <p class="sub" style="margin-top:6px">「複数のシートをまとめる」「照らし合わせ・転記」「帳票に差し込む」「いくつもの処理をボタン1つに」は、次の版で追加予定です。</p>
+  <div id="det"></div>
+</section>
+
+<section class="card">
+  <h2><span class="no">3</span>仕上がりを選ぶ</h2>
+  <div class="grid2">
+    <div id="outF"></div>
+    <div><h3 style="margin-top:0">完成イメージ <span class="sub" id="pvMask"></span></h3><div style="overflow:auto" id="pv"></div><p class="sub" id="pvNote" style="margin-top:6px"></p><p class="sub">このイメージは指示文にも入ります。「…」の部分はAIのコードが計算します。</p></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="no">4</span>作り方を選んで、指示文をコピー</h2>
+  <div class="grid2">
+    <div>
+      <div class="sel"><label>Excelのバージョン<select id="ver"><option value="365">Microsoft 365</option><option value="2021">Excel 2021</option><option value="2019">Excel 2019</option><option value="2016">Excel 2016 以前</option></select></label></div>
+      <div class="fld"><span>パソコン</span><div class="pills" id="os"></div></div>
+      <div class="fld"><span>AIに渡すサンプルの値</span><div class="radio" id="mask"><label><input type="radio" name="mask" value="mask"> 伏せ字にする（おすすめ）</label><label><input type="radio" name="mask" value="struct"> サンプルを入れない（構造だけ）</label><label><input type="radio" name="mask" value="raw"> 実際の値を入れる</label></div>
+        <span class="warn hide" id="maskWarn">表の先頭3行の実際の値が、そのままAIに渡ります。社内のルールを確かめてから使ってください。</span>
+        <span class="sub">伏せ字では、名前・取引先は「担当A」「取引先A」に、数字は桁数を保ったまま別の数字に置き換えます。「区分」「状態」の値（新規・完了など）は処理に必要なのでそのまま入ります。</span></div>
+      <label class="checks" style="margin:0 0 12px"><span style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="two"><b>先に仕様を確認してもらう（2段階）</b></span><span class="sub">複雑な処理のときにおすすめ。手順1でAIに理解した内容と質問を返してもらい、答えてから手順2でコードを書いてもらいます。</span></label>
+    </div>
+    <div>
+      <div class="fld"><span>AIに守ってほしいこと</span><div class="checks" id="safe"></div></div>
+      <label class="fl">補足（任意。指示文の最後に入ります）<textarea id="note" rows="3" placeholder="例：担当者名は「担当者マスタ」の名前に置き換えて表示したい"></textarea></label>
+    </div>
+  </div>
+  <div class="stepbar" id="stepBar"></div>
+  <p class="sub" id="src"></p>
+  <textarea id="out" rows="18" readonly aria-label="AIへの指示文"></textarea>
+  <div class="row" style="margin-top:10px"><button class="pri" id="cpy">指示文をコピー</button><span class="sub" id="cnt"></span><span id="cpyMsg" class="okc" role="status"></span><a href="#guide" id="goGuide" class="btn hide" style="text-decoration:none;display:inline-flex;align-items:center">⑤ コードの入れ方へ</a></div>
+  <p class="sub" style="margin-top:8px">ChatGPT・Claude・Gemini・Copilotなど、どのAIにも貼り付けて使えます。条件や補足に書いた値は、伏せ字にせずそのまま入ります。</p>
+</section>
+</div></main>
+
+<style>
+#guide .steps{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px;counter-reset:g}
+#guide .steps li{border:1px solid var(--line);border-radius:12px;padding:12px 14px;counter-increment:g}
+.gchk{display:flex;gap:12px;align-items:flex-start;cursor:pointer}.gchk input{margin-top:4px;width:22px;height:22px}.gchk>span{display:grid;gap:2px}.gchk>span>b::before{content:counter(g) '. ';color:var(--hot)}
+.gchk input:checked+span b{text-decoration:line-through;color:var(--sub)}
+.ill{display:block;width:100%;max-width:560px;margin:10px 0 0 34px}@media(max-width:600px){.ill{margin-left:0}}
+.tr td:first-child{font-weight:600;min-width:12em}
+</style>
+<section class="band" id="guide" style="padding-top:8px;padding-bottom:0"><div class="wrap"><div class="card">
+  <h2><span class="no">5</span>できたコードをExcelに入れる（導入ガイド）</h2>
+  <p class="sub">AIが書いたコードを、どこに貼って、どう保存して、どう動かすか。チェックを付けながら進めてください。</p>
+  <div class="row"><span class="sub">パソコン：</span><div class="pills" id="gOs"></div><span class="sub">実行のしかた：</span><div class="pills" id="gTrig"></div></div>
+  <p class="warn hide" id="gMac" style="margin-top:10px">Mac版Excelでは、一部のマクロ（ファイルを選ぶ画面、Outlook連携など）が動かないことがあります。指示文にもMac版で使うことを書いています。</p>
+  <ol class="steps" id="gSteps"></ol>
+  <details><summary style="cursor:pointer;min-height:36px;font-weight:600">つまずきやすいところ</summary>
+  <table class="stack tr"><thead><tr><th>こんなとき</th><th>原因</th><th>どうする</th></tr></thead><tbody>
+    <tr><td data-l="こんなとき">保存のときに「マクロなしのブックに保存できない」と出る</td><td data-l="原因">.xlsx のまま保存しようとした</td><td data-l="どうする">「いいえ」を押し、ファイルの種類を「Excel マクロ有効ブック（.xlsm）」にして保存し直す</td></tr>
+    <tr><td data-l="こんなとき">開いたら「マクロが無効にされました」と出る</td><td data-l="原因">Excelの既定の保護</td><td data-l="どうする">自分で作ったファイルなら、黄色い帯の「コンテンツの有効化」を押す</td></tr>
+    <tr><td data-l="こんなとき">「マクロがブロックされました」と出る</td><td data-l="原因">メールやWebから受け取ったファイル</td><td data-l="どうする">ファイルを右クリック → プロパティ →「許可する」にチェック。会社のルールで禁止されている場合は情報システム部門に相談</td></tr>
+    <tr><td data-l="こんなとき">Alt + F8 の一覧にマクロが出てこない</td><td data-l="原因">シートや ThisWorkbook に貼った（または名前が Private で始まる）</td><td data-l="どうする">標準モジュールに貼り直す</td></tr>
+    <tr><td data-l="こんなとき">「コンパイル エラー」が出る</td><td data-l="原因">コードの貼り漏れ、文字化け</td><td data-l="どうする">コードを全部選び直して貼り直す。直らなければ下の「動かなかったとき」へ</td></tr>
+    <tr><td data-l="こんなとき">実行中にエラーで止まる</td><td data-l="原因">シート名やデータが想定と違う</td><td data-l="どうする">「デバッグ」を押し、黄色くなった行とエラーの文言を、下の「動かなかったとき」に入れる</td></tr>
+  </tbody></table></details>
+</div></div></section>
+
+<section class="band hide" id="fixSec" style="padding-top:0;padding-bottom:0"><div class="wrap"><div class="card">
+  <h2><span class="no">6</span>動かなかったとき（修正の依頼文）</h2>
+  <p class="sub">起きたことを入れると、元の仕様つきの修正依頼文ができます。コードを書いてもらったのと同じAIのチャットに貼り付けてください。</p>
+  <div class="grid2"><div>
+    <div class="fld"><span>起きたこと</span><div class="radio"><label><input type="radio" name="fsym" value="err" checked> エラーで止まった</label><label><input type="radio" name="fsym" value="wrong"> 結果が違う</label><label><input type="radio" name="fsym" value="none"> 何も起きない</label><label><input type="radio" name="fsym" value="slow"> 終わらない</label></div></div>
+    <label class="fl">エラーの文言（例：実行時エラー '1004'）<input id="fixErr"></label>
+    <label class="fl">止まった行（「デバッグ」を押して黄色くなった行をコピー）<input id="fixLine"></label>
+    <label class="fl">思っていた結果との違い<textarea id="fixDiff" rows="3" placeholder="例：4月の合計が二重になっている"></textarea></label>
+  </div><div>
+    <textarea id="fixOut" rows="14" readonly style="width:100%;font-size:14px" aria-label="修正の依頼文"></textarea>
+    <div class="row" style="margin-top:8px"><button class="pri" id="fixCpy">修正の依頼文をコピー</button><span id="fixMsg" class="okc" role="status"></span></div>
+  </div></div>
+</div></div></section>
+
+<style>.pro{border:2px solid var(--hot)!important}.pro ul{margin:8px 0 0;padding-left:1.2em}.tag{display:inline-block;background:var(--hot);color:#fff;border-radius:6px;padding:2px 10px;font-size:13px;margin-left:8px;vertical-align:3px}footer{padding:8px max(5vw,16px) 40px;font-size:13px;color:var(--sub)}</style>
+<section class="band" style="padding-top:0;padding-bottom:0"><div class="wrap"><div class="card pro">
+  <h2>🔒 高機能版<span class="tag">準備中</span></h2>
+  <ul>
+    <li><b>業務別テンプレート</b>：予実管理・案件パイプライン・経費精算チェック・請求書の差し込み・勤怠集計の指示文をすぐ使える形で</li>
+    <li><b>いくつもの処理をボタン1つに</b>：整える → 集計 → チェック のような流れを1つのマクロに</li>
+    <li><b>フォルダの中の複数ブックをまとめる</b>指示文</li>
+    <li><b>指示文の保存・読み込み</b>、引き継ぎ用の「マクロ説明書」、別のAIにコードを確認させる「レビュー依頼文」</li>
+  </ul>
+</div></div></section>
+<footer><div class="wrap">AIマクロ指示メーカー ／ 個人・社内での利用は無料です。社内データの扱いは各社のルールに従ってください。Excel は Microsoft の製品です。この作品は Microsoft とは関係のない個人の作品です。</div></footer>
+
+<script>
+{
+/* =========================================================
+   読み込みと解析（外部ライブラリなし・通信なし）
+   ========================================================= */
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LIMIT=5000;          // 型の判定に使う行数の上限
+const MAXCOL=120;          // 扱う列数の上限
+
+/* ---------- セル番地 ---------- */
+const colL=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-m-1)/26)}return s};
+const colN=s=>{let n=0;for(const ch of s)n=n*26+ch.charCodeAt(0)-64;return n-1};
+const refRC=r=>{const m=/^\$?([A-Z]{1,3})\$?(\d+)$/.exec(String(r).trim());return m?{c:colN(m[1]),r:+m[2]-1}:null};
+const rng=s=>{const p=String(s).replace(/^.*!/,'').split(':'),A=refRC(p[0]),B=p[1]?refRC(p[1]):A;return A&&B?{r0:Math.min(A.r,B.r),c0:Math.min(A.c,B.c),r1:Math.max(A.r,B.r),c1:Math.max(A.c,B.c)}:null};
+const A1=(r,c)=>colL(c)+(r+1);
+
+/* ---------- ZIP（ブラウザ標準の展開機能だけで読む） ---------- */
+async function openZip(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf),dec=new TextDecoder();let e=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-65600);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error('NOTZIP');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const ent={};
+  for(let k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)break;
+    const nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true);
+    ent[dec.decode(u8.subarray(p+46,p+46+nl))]={m:dv.getUint16(p+10,true),cs:dv.getUint32(p+20,true),off:dv.getUint32(p+42,true)};p+=46+nl+xl+cl}
+  const bytes=async name=>{const x=ent[name];if(!x)return null;const s=x.off+30+dv.getUint16(x.off+26,true)+dv.getUint16(x.off+28,true);const raw=u8.slice(s,s+x.cs);
+    if(x.m===0)return raw;return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())};
+  return{has:n=>!!ent[n],bytes,text:async n=>{const b=await bytes(n);return b?dec.decode(b):null}};
+}
+const xml=t=>new DOMParser().parseFromString(t,'application/xml').documentElement;
+const kids=(el,n)=>el?[...el.children].filter(c=>c.localName===n):[], kid=(el,n)=>kids(el,n)[0]||null;
+const rA=(el,l)=>el?[...el.attributes].find(a=>a.localName===l&&(a.namespaceURI||'').includes('relationships'))?.value:null;
+const dirOf=p=>p.slice(0,p.lastIndexOf('/')+1);
+const resolveP=(b,t)=>{if(t.startsWith('/'))return t.slice(1);const o=[];for(const s of (dirOf(b)+t).split('/')){if(s==='..')o.pop();else if(s!=='.')o.push(s)}return o.join('/')};
+async function rels(z,part){const t=await z.text(dirOf(part)+'_rels/'+part.slice(part.lastIndexOf('/')+1)+'.rels');const m={};if(!t)return m;
+  for(const r of kids(xml(t),'Relationship'))m[r.getAttribute('Id')]={type:r.getAttribute('Type')||'',target:r.getAttribute('TargetMode')==='External'?null:resolveP(part,r.getAttribute('Target'))};return m}
+
+/* ---------- 表示形式 ---------- */
+const DATE_IDS=new Set([14,15,16,17,22,27,28,29,30,31,34,35,36,50,51,52,53,54,55,56,57,58]);
+const TIME_IDS=new Set([18,19,20,21,32,33,45,46,47]);
+const BUILTIN={9:'0%',10:'0.00%',5:'¥#,##0',6:'¥#,##0',7:'¥#,##0.00',8:'¥#,##0.00'};
+function fmtKind(id,code){
+  if(DATE_IDS.has(id))return'd';if(TIME_IDS.has(id))return't';code=code||BUILTIN[id]||'';if(!code||/^general$/i.test(code)||code==='@')return'';
+  if(/[¥$€£]|円/.test(code.replace(/\[\$-[^\]]*\]/g,'')))return'c';
+  const c=code.replace(/"[^"]*"/g,'').replace(/\\./g,'').replace(/\[(?![hms]+\])[^\]]*\]/gi,'').replace(/E[+-]/g,'');
+  if(/%/.test(c))return'p';
+  const dt=/[ydge]/i.test(c)||(/m/i.test(c)&&!/[hs]/i.test(c)&&!/[#0]/.test(c)),tm=/[hs]/i.test(c)||/\[[hms]+\]/i.test(code);
+  if(dt)return'd';if(tm)return't';return''}
+
+/* ---------- 日付 ---------- */
+const serial2date=s=>new Date(Date.UTC(1899,11,30)+Math.round(s*86400000));
+const date2serial=(y,m,d)=>(Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/86400000;
+const DATE_RE=/^\s*(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})\s*日?\s*$/;
+const TIME_RE=/^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/;
+function parseDateText(s){const m=DATE_RE.exec(String(s).replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)));if(!m)return null;const y=+m[1],mo=+m[2],d=+m[3];if(mo<1||mo>12||d<1||d>31)return null;return{y,m:mo,d}}
+function ymdOf(cell){if(!cell)return null;if(cell.t==='d'){const D=serial2date(cell.v);return{y:D.getUTCFullYear(),m:D.getUTCMonth()+1,d:D.getUTCDate()}}if(cell.t==='s')return parseDateText(cell.v);return null}
+const fy=o=>o.m>=4?o.y:o.y-1;
+
+/* ---------- xlsx ---------- */
+async function parseXlsx(buf,fileName){
+  let z;try{z=await openZip(buf)}catch(e){throw new Error('NOTZIP')}
+  if(z.has('xl/workbook.bin'))throw new Error('XLSB');
+  const wt=await z.text('xl/workbook.xml');if(!wt)throw new Error('NOTXL');
+  const wb=xml(wt),wr=await rels(z,'xl/workbook.xml'),pr=kid(wb,'workbookPr'),d1904=/^(1|true)$/.test(pr?.getAttribute('date1904')||'');
+  const sst=[];const st=await z.text('xl/sharedStrings.xml');
+  if(st)for(const si of kids(xml(st),'si')){let s='';for(const ch of si.children){if(ch.localName==='t')s+=ch.textContent;else if(ch.localName==='r')s+=kid(ch,'t')?.textContent||''}sst.push(s)}
+  const fmts=[];const sy=await z.text('xl/styles.xml');
+  if(sy){const S=xml(sy),codes={};for(const f of kids(kid(S,'numFmts'),'numFmt'))codes[f.getAttribute('numFmtId')]=f.getAttribute('formatCode');
+    for(const xf of kids(kid(S,'cellXfs'),'xf')){const id=+(xf.getAttribute('numFmtId')||0);fmts.push({id,code:codes[id]||BUILTIN[id]||'',k:fmtKind(id,codes[id])})}}
+  const names=kids(kid(wb,'definedNames'),'definedName').map(d=>({name:d.getAttribute('name'),ref:d.textContent})).filter(d=>!/^_xlnm\./.test(d.name));
+  const sheets=[];
+  for(const s of kids(kid(wb,'sheets'),'sheet')){const r=wr[rA(s,'id')];if(!r||!r.target||!/\/worksheet$/.test(r.type))continue;
+    const t=await z.text(r.target);if(!t)continue;
+    const sh=parseSheet(xml(t),sst,fmts,d1904);sh.name=s.getAttribute('name');sh.state=s.getAttribute('state')||'visible';
+    const srels=await rels(z,r.target);
+    for(const tr of Object.values(srels).filter(x=>/\/table$/.test(x.type)&&x.target)){const tt=await z.text(tr.target);if(!tt)continue;const T=xml(tt),g=rng(T.getAttribute('ref'));
+      if(g)sh.tables.push({name:T.getAttribute('displayName')||T.getAttribute('name'),...g,hdr:T.getAttribute('headerRowCount')!=='0'})}
+    sheets.push(sh)}
+  if(!sheets.length)throw new Error('NOSHEET');
+  return{fileName,source:'xlsx',sheets,hasVba:z.has('xl/vbaProject.bin'),names}}
+
+function parseSheet(x,sst,fmts,d1904){
+  const rows=[];let maxR=-1,maxC=-1,rr=-1;
+  for(const row of kids(kid(x,'sheetData'),'row')){rr=row.getAttribute('r')?+row.getAttribute('r')-1:rr+1;let cc=-1;const keep=rr<LIMIT;
+    for(const c of kids(row,'c')){const ref=c.getAttribute('r');cc=ref?colN(ref.replace(/\d+/g,'')):cc+1;if(cc>=MAXCOL)continue;
+      const t=c.getAttribute('t')||'n',v=kid(c,'v')?.textContent,f=!!kid(c,'f');let cell=null;
+      if(t==='s')cell={v:sst[+v]??'',t:'s'};
+      else if(t==='inlineStr')cell={v:[...(kid(c,'is')?.getElementsByTagNameNS('*','t')||[])].map(e=>e.textContent).join(''),t:'s'};
+      else if(t==='str')cell={v:v??'',t:'s'};
+      else if(t==='b')cell={v:v==='1',t:'b'};
+      else if(t==='e')cell={v:v||'#ERR',t:'e'};
+      else if(t==='d'){const D=new Date(v);cell=isNaN(D)?{v:v,t:'s'}:{v:date2serial(D.getFullYear(),D.getMonth()+1,D.getDate()),t:'d'}}
+      else if(v!=null&&v!==''){const fm=fmts[+(c.getAttribute('s')||0)]||{k:''};let n=+v;
+        if(fm.k==='d'){if(d1904)n+=1462;cell={v:n,t:n%1&&n>1?'d':(n<1?'tm':'d'),k:'d'}}
+        else if(fm.k==='t')cell={v:n,t:'tm',k:'t'};
+        else cell={v:n,t:'n',k:fm.k}}
+      if(!cell&&f)cell={v:'',t:'s'};
+      if(!cell||(cell.t==='s'&&cell.v===''&&!f))continue;
+      if(f)cell.f=1;
+      if(rr>maxR)maxR=rr;if(cc>maxC)maxC=cc;
+      if(keep)(rows[rr]||(rows[rr]=[]))[cc]=cell}}
+  const merges=kids(kid(x,'mergeCells'),'mergeCell').map(m=>rng(m.getAttribute('ref'))).filter(Boolean);
+  const vals=[];for(const d of kids(kid(x,'dataValidations'),'dataValidation')){if(d.getAttribute('type')!=='list')continue;
+    const f1=kid(d,'formula1')?.textContent||'',rs=(d.getAttribute('sqref')||'').split(/\s+/).map(rng).filter(Boolean);
+    const list=/^".*"$/.test(f1)?f1.slice(1,-1).split(','):null;vals.push({rs,list,ref:list?null:f1})}
+  return{rows,maxR,maxC,merges,vals,cfN:kids(x,'conditionalFormatting').length,tables:[]}}
+
+/* ---------- CSV・貼り付け ---------- */
+function decodeText(buf){const u=new Uint8Array(buf);try{return new TextDecoder('utf-8',{fatal:true}).decode(u).replace(/^﻿/,'')}catch(e){return new TextDecoder('shift_jis').decode(u)}}
+function parseDelim(text){
+  text=text.replace(/\r\n?/g,'\n');const first=text.split('\n',1)[0];const d=(first.match(/\t/g)||[]).length>=(first.match(/,/g)||[]).length&&first.includes('\t')?'\t':',';
+  const out=[];let row=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(q){if(ch==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch==='"'&&f==='')q=true;else if(ch===d){row.push(f);f=''}else if(ch==='\n'){row.push(f);out.push(row);row=[];f=''}else f+=ch}
+  if(f!==''||row.length){row.push(f);out.push(row)}
+  while(out.length&&out.at(-1).every(v=>v===''))out.pop();return out}
+const NUM_RE=/^\s*[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?\s*$/;
+function textCell(s){if(s==null)return null;const raw=String(s);if(raw.trim()==='')return null;
+  const t=raw.trim();
+  if(/^0\d+$/.test(t))return{v:raw,t:'s',zero:1};
+  if(NUM_RE.test(t))return{v:+t.replace(/,/g,''),t:'n',txt:1};
+  if(/^\s*[-+]?\d+(\.\d+)?%\s*$/.test(t))return{v:parseFloat(t)/100,t:'n',k:'p',txt:1};
+  if(/^\s*[¥￥]\s*[\d,]+\s*$/.test(t))return{v:+t.replace(/[^\d]/g,''),t:'n',k:'c',txt:1};
+  const d=parseDateText(t);if(d&&/^[\d\/\-.年月日\s]+$/.test(t))return{v:date2serial(d.y,d.m,d.d),t:'d',txt:1,raw:t};
+  const tm=TIME_RE.exec(t);if(tm)return{v:(+tm[1]*60+ +tm[2])/1440,t:'tm',txt:1};
+  return{v:raw,t:'s'}}
+function textBook(grid,fileName,source,sheetName,start){
+  const o=refRC(start||'A1')||{r:0,c:0},rows=[];let maxR=-1,maxC=-1;
+  grid.slice(0,LIMIT).forEach((r,i)=>{r.slice(0,MAXCOL).forEach((v,j)=>{const c=textCell(v);if(!c)return;const R=i+o.r,C=j+o.c;(rows[R]||(rows[R]=[]))[C]=c;if(R>maxR)maxR=R;if(C>maxC)maxC=C})});
+  if(grid.length>LIMIT)maxR=grid.length-1+o.r;
+  return{fileName,source,sheets:[{name:sheetName,rows,maxR,maxC,merges:[],vals:[],cfN:0,tables:[],state:'visible'}],hasVba:false,names:[]}}
+
+/* ---------- 解析 ---------- */
+const isEmpty=x=>x==null||(x.t==='s'&&String(x.v).trim()==='');
+const ZEN_RE=/[０-９Ａ-Ｚａ-ｚ]/, HANK_RE=/[ｦ-ﾟ]/, CORP_RE=/株式会社|\(株\)|（株）|㈱|有限会社|\(有\)|（有）|㈲/;
+const SUB_RE=/^(合計|小計|総計|計)$|(合計|小計|総計)$/;
+const ROLES=[['date','日付'],['money','金額'],['qty','数量'],['person','担当者・氏名'],['dept','部署'],['client','取引先・顧客'],['item','商品・項目'],['id','ID・番号'],['cat','区分'],['status','状態'],['time','時刻・時間'],['memo','メモ'],['pii','個人情報（連絡先など）'],['other','その他']];
+const ROLE=Object.fromEntries(ROLES);
+const PII_RE=/メール|mail|電話|tel|携帯|fax|住所|所在地|郵便|〒|生年月日|誕生日|マイナンバー|口座/i;
+const TYPE_LABEL={date:'日付',time:'時刻・時間',money:'数値（金額）',pct:'数値（割合）',num:'数値',code:'コード（先頭の0あり）',text:'文字',bool:'はい／いいえ',empty:'空'};
+
+function disp(c){if(!c)return'';if(c.t==='d'){if(c.raw)return c.raw;const D=serial2date(c.v);return`${D.getUTCFullYear()}/${D.getUTCMonth()+1}/${D.getUTCDate()}`}
+  if(c.t==='tm'){const m=Math.round((c.v%1)*1440);return`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`}
+  if(c.t==='n'){if(c.k==='p')return(Math.round(c.v*1000)/10)+'%';return Number.isInteger(c.v)?c.v.toLocaleString('ja-JP'):String(+c.v.toFixed(4))}
+  if(c.t==='b')return c.v?'TRUE':'FALSE';return String(c.v)}
+
+function detectHeader(sh){
+  const ne=r=>{const R=sh.rows[r];if(!R)return[0,0];let n=0,s=0;for(const c of R)if(!isEmpty(c)){n++;if(c.t==='s')s++}return[n,s]};
+  let best=-1,bn=0;const lim=Math.min(29,sh.maxR);
+  for(let r=0;r<=lim;r++){const[n,s]=ne(r),[nn]=ne(r+1),[n2]=ne(r+2);if(n>=2&&s/n>=.7&&Math.max(nn,n2)>=Math.max(1,n*.5)&&n>bn){best=r;bn=n}}
+  if(best<0)for(let r=0;r<=lim;r++)if(ne(r)[0]>=1){best=r;break}
+  return Math.max(0,best)}
+
+function analyzeSheet(sh,hdrOverride,book){
+  const cell=(r,c)=>sh.rows[r]?.[c];const tb=sh.tables[0];
+  let hdr=hdrOverride!=null?hdrOverride:tb&&tb.hdr?tb.r0:detectHeader(sh);
+  let c0=Infinity,c1=-1;
+  if(tb&&hdrOverride==null){c0=tb.c0;c1=tb.c1}
+  else{const H=sh.rows[hdr]||[];H.forEach((c,i)=>{if(!isEmpty(c)){c0=Math.min(c0,i);c1=Math.max(c1,i)}});
+    if(c1<0){c0=0;c1=Math.max(0,sh.maxC)}
+    for(let r=hdr+1;r<=Math.min(hdr+60,sh.maxR);r++){const R=sh.rows[r]||[];for(let c=c1+1;c<=Math.min(sh.maxC,c1+3);c++)if(!isEmpty(R[c]))c1=c;for(let c=c0-1;c>=Math.max(0,c0-2);c--)if(!isEmpty(R[c]))c0=c}}
+  const lastScan=Math.min(sh.maxR,LIMIT-1),blank=[],sub=[],dataRows=[];let run=0,other=null,last=hdr;
+  for(let r=hdr+1;r<=lastScan;r++){let any=false,subt=false;for(let c=c0;c<=c1;c++){const x=cell(r,c);if(!isEmpty(x)){any=true;if(x.t==='s'&&SUB_RE.test(String(x.v).trim()))subt=true}}
+    if(!any){run++;continue}
+    if(run>=3&&dataRows.length){other=r;break}
+    for(let k=r-run;k<r;k++)blank.push(k);run=0;last=r;
+    if(subt)sub.push(r);else dataRows.push(r)}
+  if(sh.maxR>=LIMIT&&!other)last=sh.maxR;
+  const merges=sh.merges.filter(m=>m.r1>=0&&m.r0<=last&&m.c1>=c0&&m.c0<=c1);
+  const mergeData=merges.filter(m=>m.r1>hdr);
+  const cols=[];const usedNames={};
+  for(let c=c0;c<=c1;c++){let name=String(disp(cell(hdr,c))).trim().replace(/\s+/g,' ')||'(見出しなし)';if(usedNames[name])name+=`(${colL(c)}列)`;usedNames[name]=1;
+    const k={n:0,emp:0,num:0,ntext:0,date:0,dtext:0,time:0,str:0,zero:0,bool:0,f:0,trim:0,zen:0,hank:0,corp:0,corpPlain:0,err:0,money:0,pct:0,long:0};const dist=new Map();
+    for(const r of dataRows){const x=cell(r,c);if(x?.f)k.f++;if(isEmpty(x)){k.emp++;continue}k.n++;
+      const s=x.t==='s'?String(x.v):'';
+      if(x.t==='d'){k.date++;if(x.txt&&book.source==='xlsx')k.dtext++}
+      else if(x.t==='tm')k.time++;
+      else if(x.t==='n'){k.num++;if(x.k==='c')k.money++;if(x.k==='p')k.pct++}
+      else if(x.t==='b')k.bool++;else if(x.t==='e')k.err++;
+      else{if(parseDateText(s)){k.date++;k.dtext++}else if(NUM_RE.test(s.replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)))&&!/^0\d/.test(s.trim())){k.num++;k.ntext++}
+        else if(/^0\d+$/.test(s.trim())||x.zero)k.zero++;else k.str++;
+        if(s!==s.trim()||/^[\s　]|[\s　]$/.test(s))k.trim++;if(ZEN_RE.test(s))k.zen++;if(HANK_RE.test(s))k.hank++;if(CORP_RE.test(s))k.corp++;else k.corpPlain++;if(s.length>30)k.long++}
+      const key=x.t==='s'?s.trim():String(x.v);if(dist.size<3000)dist.set(key,(dist.get(key)||0)+1)}
+    const n=k.n||1;let type='text';
+    if(!k.n)type='empty';else if(k.date/n>=.6)type='date';else if(k.time/n>=.6)type='time';else if(k.num/n>=.6)type=k.pct/n>.5?'pct':k.money/n>.5?'money':'num';else if(k.zero/n>=.5)type='code';else if(k.bool/n>=.6)type='bool';
+    if(type==='num'&&/金額|売上|価格|単価|費用|額|円|料|代|経費|予算|実績|粗利|利益|コスト/.test(name))type='money';
+    if(type==='num'&&/率|割合|％|%/.test(name))type='pct';
+    const vl=sh.vals.find(v=>v.rs.some(g=>g.c0<=c&&g.c1>=c&&g.r1>hdr));
+    const col={c,letter:colL(c),name,type,k,distinct:dist.size,dist,uniq:k.n>1&&dist.size===k.n,valList:vl?(vl.list||`（${vl.ref} の値）`):null,
+      formula:k.f/Math.max(1,k.n+k.emp)>=.5,merged:mergeData.some(m=>m.c0<=c&&m.c1>=c)};
+    col.role=guessRole(col,dataRows.length);col.issues=issuesOf(col,book);cols.push(col)}
+  const dupKey=new Map();let dup=0;for(const r of dataRows){const key=cols.map(cl=>disp(cell(r,cl.c))).join('\u0001');if(dupKey.has(key))dup++;else dupKey.set(key,1)}
+  return{sheet:sh,hdr,c0,c1,last,dataRows,blank,sub,merges,mergeData,other,cols,dup,partial:sh.maxR>=LIMIT,
+    title:hdr>0?(()=>{for(let r=0;r<hdr;r++){const R=sh.rows[r];if(R)for(const x of R)if(!isEmpty(x))return String(disp(x)).slice(0,40)}return''})():''}}
+
+function guessRole(col,nrows){const h=col.name,t=col.type,few=col.distinct<=12&&col.k.n>=Math.min(10,nrows);
+  if(PII_RE.test(h))return'pii';
+  if(t==='date'||(/日付|年月日|期日|期限|日$/.test(h)&&t!=='num'&&t!=='money'))return'date';
+  if(t==='time'||/出勤|退勤|開始時刻|終了時刻|時刻/.test(h))return'time';
+  if(t==='money')return'money';
+  if(/数量|個数|件数|台数|人数|^数$/.test(h)&&(t==='num'))return'qty';
+  if(/状態|ステータス|進捗|状況|承認|対応/.test(h))return'status';
+  if(/担当|営業|社員名|氏名|名前|申請者|作成者|入力者|従業員/.test(h))return'person';
+  if(/部署|部門|課$|チーム|所属|事業部/.test(h))return'dept';
+  if(/取引先|顧客|得意先|会社名|お客様|仕入先|支払先|請求先|販売先|店舗/.test(h))return'client';
+  if(/ID|番号|No\.?$|ＮＯ|コード|code|＃|#/i.test(h)&&t!=='money')return'id';
+  if(/区分|種別|分類|カテゴリ|タイプ|種類|費目|勘定科目/.test(h))return'cat';
+  if(/備考|メモ|コメント|摘要|内容|詳細|説明/.test(h)||col.k.long>col.k.n*.3)return'memo';
+  if(/商品|品目|品名|製品|サービス|項目|案件|プロジェクト/.test(h))return'item';
+  if(few&&t==='text')return'cat';
+  if(t==='code')return'id';
+  if(t==='num'||t==='pct')return'qty';
+  return'other'}
+
+function issuesOf(col,book){const k=col.k,I=[],pct=x=>Math.max(1,Math.round(x/Math.max(1,k.n)*100));
+  if(col.type==='date'&&k.dtext&&k.dtext<k.n)I.push({id:'dtext',t:`文字の日付が混ざる（約${pct(k.dtext)}%）`});
+  else if(col.type==='date'&&k.dtext===k.n&&book.source==='xlsx')I.push({id:'dtext',t:'日付がすべて文字として入っている'});
+  if(/money|num|pct/.test(col.type)&&k.ntext&&book.source==='xlsx')I.push({id:'ntext',t:`文字の数字が混ざる（約${pct(k.ntext)}%）`});
+  if(k.trim)I.push({id:'trim',t:`前後に空白がある値（${k.trim}件）`});
+  if(k.zen&&k.str)I.push({id:'zen',t:`全角の英数字を含む値（${k.zen}件）`});
+  if(k.hank)I.push({id:'hank',t:`半角カタカナを含む値（${k.hank}件）`});
+  if(k.corp)(()=>{const set=new Set();for(const v of col.dist.keys()){const m=String(v).match(CORP_RE);if(m)set.add(m[0].replace(/（/g,'(').replace(/）/g,')'))}if(set.size>1)I.push({id:'corp',t:`会社名の書き方がばらばら（${[...set].join('・')}）`})})();
+  if(col.type==='empty'&&col.formula)I.push({id:'nocache',t:'数式の計算結果がファイルに保存されていない（Excelで開いて保存し直すと型がわかります）'});
+  else if(col.k.emp&&col.k.emp/(k.n+k.emp)>=.005)I.push({id:'empty',t:`空白あり（${col.k.emp}件）`});
+  if(col.formula)I.push({id:'formula',t:'数式の列（値で上書きしない）'});
+  if(col.merged)I.push({id:'merged',t:'結合セルあり'});
+  if(k.err)I.push({id:'err',t:`エラー値あり（${k.err}件）`});
+  if(col.type==='code'&&book.source!=='xlsx')I.push({id:'zero',t:'CSVをExcelで開くと先頭の0が消える'});
+  return I}
+
+/* ---------- 日付の区切り ---------- */
+function periodOf(cell,unit){const o=ymdOf(cell);if(!o)return null;
+  if(unit==='m')return{key:o.y*100+o.m,label:`${o.y}年${o.m}月`};
+  if(unit==='d')return{key:o.y*10000+o.m*100+o.d,label:`${o.y}/${o.m}/${o.d}`};
+  if(unit==='q'){const f=fy(o),q=Math.floor(((o.m+8)%12)/3)+1;return{key:f*10+q,label:`${f}年度 第${q}四半期`}}
+  if(unit==='fy'){const f=fy(o);return{key:f,label:`${f}年度`}}
+  if(unit==='y')return{key:o.y,label:`${o.y}年`};return null}
+
+/* =========================================================
+   伏せ字と指示文
+   ========================================================= */
+function hash(s){let h=2166136261;for(const ch of String(s)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function rnd(seed){let a=seed||1;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+const scrRun=run=>{const R=rnd(hash('r'+run));return[...run].map((c,i)=>String(i===0?1+Math.floor(R()*9):Math.floor(R()*10))).join('')};
+function scr(s,keepTrail){if(!keepTrail&&/\D/.test(String(s)))return String(s).replace(/\d+/g,run=>{const z=run.match(/^0*/)[0];return z.length===run.length?run:z+scrRun(run.slice(z.length))});const str=String(s),R=rnd(hash(str)),ch=[...str];const digits=ch.map((c,i)=>/\d/.test(c)?i:-1).filter(i=>i>=0);if(!digits.length)return str;
+  let first=digits.find(i=>ch[i]!=='0');let tail=ch.length;if(keepTrail){for(let i=digits.length-1;i>=0;i--){if(ch[digits[i]]==='0')tail=digits[i];else break}}
+  return ch.map((c,i)=>{if(!/\d/.test(c))return c;if(first==null||i<first)return c;if(i>=tail)return'0';if(i===first)return String(1+Math.floor(R()*9));return String(Math.floor(R()*10))}).join('')}
+const letters=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-m-1)/26)}return s};
+function quoteIf(s,orig,why){return why?`"${s}"（${why}）`:(orig!==orig.trim()?`"${s}"`:s)}
+
+function makeMasker(mode){const maps={};
+  return(col,x)=>{if(isEmpty(x))return'';const raw=x.t==='s'?String(x.v):'';
+    if(mode==='raw'){if(x.t==='s'){if(col.type==='date'&&parseDateText(raw))return quoteIf(raw,raw,'文字');if(/money|num|pct/.test(col.type)&&NUM_RE.test(raw))return quoteIf(raw,raw,'文字');return quoteIf(raw,raw)}return disp(x)}
+    if(col.role==='pii')return'（伏せ字のため省略）';
+    if(x.t==='n'){const neg=x.v<0,a=Math.abs(x.v);if(col.k&&col.type==='pct')return disp(x);const s=Number.isInteger(a)?scr(String(a),true):scr(String(+a.toFixed(4)),false);const n=(neg?-1:1)*+s;return disp({...x,v:n})}
+    if(x.t==='d'){const o=ymdOf(x);if(!o)return disp(x);const d=((o.d*7+3)%28)+1;if(x.raw)return x.raw.replace(/(\d{1,2})(\D*)$/,(m,a,b)=>String(d).padStart(a.length,'0')+b);return`${o.y}/${o.m}/${d}`}
+    if(x.t!=='s')return disp(x);
+    const lead=raw.match(/^[\s　]*/)[0],trail=raw.match(/[\s　]*$/)[0],s=raw.trim();
+    if(col.type==='date'&&parseDateText(s)){const o=parseDateText(s),d=((o.d*7+3)%28)+1;return quoteIf(s.replace(/(\d{1,2})(\D*)$/,(m,a,b)=>String(d).padStart(a.length,'0')+b),raw,'文字')}
+    if(/money|num|pct/.test(col.type)&&NUM_RE.test(s))return quoteIf(scr(s,true),raw,'文字');
+    if(col.role==='cat'||col.role==='status')return quoteIf(lead+s+trail,raw);
+    if(col.role==='memo'||s.length>30)return`（文章・${s.length}字）`;
+    if(col.role==='id'||col.type==='code'||(/\d/.test(s)&&/^[\w\-\/.]+$/.test(s)))return quoteIf(lead+scr(s,false)+trail,raw);
+    const pre={person:/申請者|氏名|名前|社員|従業員/.test(col.name)?'社員':'担当',client:'取引先',dept:'部署',item:'商品'}[col.role]||'値';
+    const m=s.match(CORP_RE),core=s.replace(CORP_RE,'').trim().normalize('NFKC').replace(/\s/g,'');
+    const mp=maps[col.c]||(maps[col.c]=new Map());if(!mp.has(core))mp.set(core,mp.size);const lab=pre+letters(mp.get(core));
+    const body=m?(s.indexOf(m[0])===0?m[0]+lab:lab+m[0]):lab;return quoteIf(lead+body+trail,raw)}}
+
+/* ---------- 状態 ---------- */
+const Q={cat:'agg',
+  agg:{row:'',col:'',vals:[],calc:'sum',total:true,ratio:false,sort:'none',conds:[]},
+  filter:{mode:'extract',conds:[],split:'',cols:'all',sortC:'',sortD:'asc'},
+  clean:{fix:{},dupKey:[],dup:false,blank:false,place:'new',mark:true},
+  check:{conds:[],req:[],reqOn:false,limC:'',limV:'',limOn:false,odD:'',odS:'',odV:'',odOn:false,dup:[],dupOn:false,listC:'',listOn:false,how:'both',color:'黄色'},
+  out:{name:'',edited:false,place:'sheet',graph:'none',trig:'button',rerun:'rebuild'},
+  env:{ver:'365',os:'win'},mask:'mask',two:false,step:0,note:'',safe:null,
+  fix:{sym:'err',err:'',line:'',diff:''}};
+const SAFE=[['explicit','Option Explicit を付け、変数はすべて宣言する',1],['name','シートは名前で指定し、Select・Activate・ActiveSheet に頼らない',1],['keep','元データは変更しない',1],['idem','何度実行しても同じ結果になるようにする',1],['err','想定外のデータやエラーがあれば、行番号つきのメッセージで知らせる',1],['fast','処理中は画面の更新を止め、セルは配列でまとめて読み書きして速くする',1],['const','シート名・列の位置などの設定は、コード冒頭の定数にまとめる',1],['jp','コードには日本語でコメントを書く',1],['done','終わったら、処理した件数をメッセージで表示する',1],['confirm','実行前に「実行しますか？」と確認する',0]];
+Q.safe=Object.fromEntries(SAFE.map(s=>[s[0],!!s[2]]));
+const CALC={sum:'合計',count:'件数',avg:'平均',max:'最大',min:'最小'};
+const UNIT={m:'月ごと',q:'四半期ごと（4月始まり）',fy:'年度ごと（4月始まり）',y:'年ごと（1〜12月）',d:'日ごと'};
+const OPS={eq:'と等しい',ne:'と等しくない',has:'を含む',ge:'以上',le:'以下',gt:'より大きい',lt:'より小さい',empty:'空白',nempty:'空白でない',after:'以降',before:'以前',thism:'今月',lastm:'先月',thisfy:'今年度（4月始まり）'};
+const NOVAL=new Set(['empty','nempty','thism','lastm','thisfy']);
+const opsFor=col=>!col?[]:col.type==='date'?['after','before','thism','lastm','thisfy','empty','nempty']:/money|num|pct|time/.test(col.type)?['ge','le','gt','lt','eq','empty','nempty']:['eq','ne','has','empty','nempty'];
+
+/* ---------- 補助 ---------- */
+const AN=()=>S.an;const colOf=c=>AN().cols.find(x=>x.c===+c);
+const cn=c=>{const x=colOf(c);return x?`「${x.name}」（${x.letter}列）`:'（列）'};
+const cs=arr=>arr.map(c=>`「${colOf(c)?.name}」`).join('');
+const axisParse=a=>{if(!a)return null;const p=a.split(':');return p[0]==='p'?{c:+p[1],u:p[2]}:{c:+p[1]}};
+const axisName=a=>{const p=axisParse(a);if(!p)return'';const x=colOf(p.c);return p.u?`${x?.name}（${UNIT[p.u].replace(/（.*）/,'')}）`:x?.name};
+const sheetNameOK=s=>s.replace(/[:\\\/?*\[\]]/g,'_').slice(0,31);
+function condText(q){const x=colOf(q.c);if(!x)return'';const v=String(q.v||'').trim();
+  if(NOVAL.has(q.op))return`${cn(q.c)}が${OPS[q.op]}`;
+  if(['eq','ne','has'].includes(q.op))return`${cn(q.c)}が「${v||'（値）'}」${OPS[q.op]}`;
+  return`${cn(q.c)}が ${v||'（値）'} ${OPS[q.op]}`}
+const md=rows=>rows.map(r=>'| '+r.map(v=>String(v??'').replace(/\|/g,'｜').replace(/\n/g,' ')).join(' | ')+' |').join('\n');
+const mdT=(h,rows)=>md([h,h.map(()=>'---'),...rows]);
+function sampleRows(n=3){const an=AN(),out=[],rows=an.dataRows;if(!rows.length)return out;out.push(rows[0]);if(rows[1]!=null)out.push(rows[1]);
+  const bad=rows.slice(2,400).find(r=>an.cols.some(cl=>{const x=an.sheet.rows[r]?.[cl.c];if(isEmpty(x)||x.t!=='s')return false;const s=String(x.v);return s!==s.trim()||(cl.type==='date'&&parseDateText(s))||(/money|num|pct/.test(cl.type)&&NUM_RE.test(s))}));
+  out.push(bad??rows[2]);return out.filter(r=>r!=null).slice(0,n)}
+function distinctMasked(c,n){const an=AN(),M=S.mask(),seen=new Set(),out=[];const x=colOf(c);
+  for(const r of an.dataRows){const cl=an.sheet.rows[r]?.[c];if(isEmpty(cl))continue;const k=cl.t==='s'?String(cl.v).trim():disp(cl);if(seen.has(k))continue;seen.add(k);out.push(String(M(x,cl)).replace(/^"(.*)"$/,'$1').trim());if(out.length>=n)break}return out}
+function periods(c,u){const an=AN(),m=new Map();for(const r of an.dataRows){const p=periodOf(an.sheet.rows[r]?.[c],u);if(p&&!m.has(p.key))m.set(p.key,p.label)}return[...m.entries()].sort((a,b)=>a[0]-b[0]).map(e=>e[1])}
+function axisValues(a,n){const p=axisParse(a);if(!p)return[];if(p.u){const all=periods(p.c,p.u);return all.length>n+1?[...all.slice(0,n),'…',all.at(-1)]:all}const v=distinctMasked(p.c,n+1);return v.length>n?[...v.slice(0,n),'…']:v}
+const typeTxt=cl=>TYPE_LABEL[cl.type]+(cl.type==='date'||cl.type==='time'?'':'');
+
+/* ---------- 完成イメージ ---------- */
+function preview(){const an=AN();if(!an)return{h:[],rows:[],note:''};const c=Q.cat;
+  if(c==='agg'){const a=Q.agg;if(!a.row)return{h:[],rows:[],note:'「何ごとに」を選ぶと、完成イメージが出ます'};
+    const rl=axisValues(a.row,2),vals=a.vals.length?a.vals:['count'],vn=v=>v==='count'?'件数':`${colOf(v)?.name}の${CALC[a.calc]}`;
+    if(a.col){const cl=axisValues(a.col,3),h=[axisName(a.row),...cl,...(a.total?['合計']:[])],rows=rl.map(v=>[v,...cl.map(()=>'…'),...(a.total?['…']:[])]);if(a.total)rows.push(['合計',...cl.map(()=>'…'),'…']);
+      return{h,rows,note:`各マス：${vn(vals[0])}`}}
+    const h=[axisName(a.row),...vals.map(vn),...(a.ratio?['構成比']:[])],rows=rl.map(v=>[v,...vals.map(()=>'…'),...(a.ratio?['…%']:[])]);if(a.total)rows.push(['合計',...vals.map(()=>'…'),...(a.ratio?['100%']:[])]);return{h,rows,note:''}}
+  if(c==='filter'){const f=Q.filter,M=S.mask(),cols=f.cols==='all'?an.cols:an.cols.filter(x=>f.cols.includes(x.c));
+    if(f.mode==='extract'){const sr=sampleRows(2);return{h:cols.map(x=>x.name),rows:[...sr.map(r=>cols.map(x=>M(x,an.sheet.rows[r]?.[x.c]))),cols.map(()=>'…')],note:'条件に合う行だけが並びます'}}
+    if(!f.split)return{h:[],rows:[],note:'「分ける列」を選ぶと、完成イメージが出ます'};const v=distinctMasked(f.split,3);
+    return{h:[f.mode==='sheets'?'できるシート':'できるファイル','中身'],rows:[...v.map(x=>[f.mode==='sheets'?`シート「${x}」`:`${x}.xlsx`,`見出し＋「${x}」の行`]),['…','…']],note:''}}
+  if(c==='clean'){const cl=Q.clean,R=[];const EX={trim:['"担当A "','担当A'],zen:['ＡＢＣ－１２３','ABC-123'],hank:['ｱｵﾊﾞ ｼｮｳｼﾞ','アオバ ショウジ'],dtext:['"2026/4/9"（文字）','2026/4/9（日付）'],ntext:['"12,000"（文字）','12000（数値）'],corp:['(株)取引先A ／ ㈱取引先A','株式会社取引先A']};
+    for(const[id,cols]of Object.entries(cl.fix))if(cols.length&&EX[id])R.push([cols.map(c=>colOf(c)?.name).join('・'),...EX[id]]);
+    if(cl.dup)R.push(['（行）','同じ行が2つ','1つにする']);if(cl.blank)R.push(['（行）','途中の空白行','削除']);
+    return{h:['列','直す前','直した後'],rows:R,note:R.length?'':'直す内容を選ぶと、完成イメージが出ます'}}
+  if(c==='check'){const k=Q.check,R=[];const r0=(an.dataRows[0]??an.hdr+1)+1;
+    if(k.reqOn&&k.req.length)R.push([r0+3,colOf(k.req[0])?.name,'空白（入力が必要）']);
+    if(k.limOn&&k.limC)R.push([r0+7,colOf(k.limC)?.name,`${k.limV||'（上限）'} を超えている`]);
+    if(k.odOn&&k.odD)R.push([r0+12,colOf(k.odD)?.name,'期限切れ（未完了）']);
+    if(k.dupOn)R.push([r0+20,'（行全体）','重複']);if(k.listOn&&k.listC)R.push([r0+25,colOf(k.listC)?.name,'決められた値以外']);
+    return{h:['行','列','内容'],rows:R.length?[...R,['…','…','…']]:[],note:R.length?(k.how!=='list'?`問題のあるセルを${k.color}で塗ります`:''):'チェックする内容を選ぶと、完成イメージが出ます'}}
+  return{h:[],rows:[],note:''}}
+
+/* ---------- 指示文の部品 ---------- */
+function defaultOut(){const c=Q.cat;if(c==='agg'){const a=Q.agg;return sheetNameOK('集計_'+(axisName(a.row)||'').replace(/（.*）/,'')+(a.col?'×'+axisName(a.col).replace(/（.*）/,''):''))}
+  if(c==='filter')return'抽出結果';if(c==='clean')return'整えた表';return'チェック結果'}
+const outName=()=>sheetNameOK(Q.out.edited&&Q.out.name?Q.out.name:defaultOut());
+const pasteTo=()=>Q.out.trig==='open'?'ThisWorkbook':'標準モジュール';
+function purpose(){const sh=AN().sheet.name,a=Q.agg,f=Q.filter,o=outName(),c=Q.cat;
+  if(c==='agg'){if(!a.row)return`「${sh}」シートの表を集計する（集計のしかたは下の「処理内容」）。`;const vals=(a.vals.length?a.vals:['count']).map(v=>v==='count'?'件数':`「${colOf(v)?.name}」の${CALC[a.calc]}`).join('・');
+    return`「${sh}」シートの表から、「${axisName(a.row)}」${a.col?`×「${axisName(a.col)}」`:'ごと'}の${vals}を集計し、${Q.out.place==='book'?'新しいブックに':`「${o}」シートに`}表を作る。`}
+  if(c==='filter'){if(f.mode==='extract')return`「${sh}」シートから条件に合う行を抜き出し、${Q.out.place==='book'?'新しいブックに':`「${o}」シートに`}書き出す。`;
+    return`「${sh}」シートの表を「${colOf(f.split)?.name||'（列）'}」の値ごとに${f.mode==='sheets'?'別々のシートに':'別々のブック（ファイル）に'}分ける。`}
+  if(c==='clean')return`「${sh}」シートの表の表記や形式を整え${Q.clean.place==='new'?`、整えた表を「${o}」シートに作る`:'る（元の表を直接直す）'}。`;
+  return`「${sh}」シートの表をチェックし、${Q.check.how==='list'?'問題の一覧を作る':Q.check.how==='color'?'問題のあるセルに色を付ける':'問題のあるセルに色を付け、一覧も作る'}。`}
+function envLines(){const V={365:'Microsoft 365',2021:'Excel 2021',2019:'Excel 2019',2016:'Excel 2016 以前'}[Q.env.ver],L=[`- Excel：${V}（${Q.env.os==='mac'?'Mac版':'Windows版'}）`];
+  if(Q.env.os==='mac')L.push('- Mac版Excelで使います。Windows版と一部の機能（ファイル選択の画面、Outlook連携など）が異なるため、Mac版で動く書き方にしてください');
+  L.push('- 保存形式：.xlsm（Excel マクロ有効ブック）',`- 貼り付け先：${pasteTo()}${Q.out.trig==='open'?'（コードはすべて ThisWorkbook に書く）':''}`,
+    '- 実行のしかた：'+{button:'シートに置いたボタン（フォームコントロール）から実行する',manual:'Alt + F8 のマクロ一覧から選んで実行する',open:'ブックを開いたときに自動で実行する（Workbook_Open）'}[Q.out.trig]);
+  const src=S.book.source;if(src==='csv')L.push(`- 元のデータはCSVファイル（${S.book.fileName}）。Excelで開いた状態（シート名「${AN().sheet.name}」）を前提にする`);
+  if(src==='paste')L.push('- 表は、ブックの中の上記のシートにある前提です');return L}
+function bookLines(){const b=S.book,an=AN(),L=[];const used=s=>{if(s===an.sheet)return'対象の表';if(S.refs.has(b.sheets.indexOf(s)))return'参考（必要なら使ってよい）';return'使わない'};
+  const rows=b.sheets.map(s=>[s.name,s.maxR>=0?`A1:${colL(Math.max(0,s.maxC))}${s.maxR+1}`:'（空）',used(s)+(s.state!=='visible'?'・非表示':'')]);
+  L.push(mdT(['シート名','使用範囲','このマクロでの扱い'],rows.slice(0,20)));if(rows.length>20)L.push(`（ほかに ${rows.length-20} シートあり）`);
+  if(b.hasVba)L.push('- このブックには既存のマクロがあります。同じ名前のプロシージャや変数を作らないでください');
+  if(b.names?.length)L.push(`- 名前の定義：${b.names.slice(0,5).map(n=>`${n.name}（${n.ref}）`).join('、')}${b.names.length>5?' ほか':''}`);return L}
+function tableLines(){const an=AN(),sh=an.sheet,L=[],h=an.hdr+1,n=an.dataRows.length;
+  L.push(`- 見出しは${h}行目（${A1(an.hdr,an.c0)}:${A1(an.hdr,an.c1)}）、データは${h+1}行目から最終行まで。いまは${an.last+1}行目まで（データ約${an.partial?(an.last-an.hdr).toLocaleString():n.toLocaleString()}行）。行数は増減するので、最終行はコードで求める`);
+  if(an.hdr>0)L.push(`- ${an.hdr===1?'1行目':`1〜${an.hdr}行目`}は${an.title?`タイトル（「${an.title}」）など`:'見出しより上の行'}なので使わない`);
+  if(an.c0>0)L.push(`- 表はA列ではなく${colL(an.c0)}列から始まる`);
+  const tb=sh.tables[0];if(tb)L.push(`- Excelのテーブル「${tb.name}」になっている（テーブル名で参照してもよい）`);
+  if(an.sub.length)L.push(`- 途中に「合計」「小計」の行がある（例：${an.sub.slice(0,3).map(r=>r+1).join('・')}行目）。データとしては扱わない`);
+  if(an.blank.length)L.push(`- 途中に空白行がある（例：${an.blank.slice(0,3).map(r=>r+1).join('・')}行目）。空白行で処理を止めない`);
+  const mg=an.merges.map(m=>`${A1(m.r0,m.c0)}:${A1(m.r1,m.c1)}`);if(mg.length)L.push(`- 結合セル：${mg.slice(0,6).join('、')}${mg.length>6?' ほか':''}${an.mergeData.length?'（データの中にも結合セルがあるので注意）':''}`);
+  if(an.other!=null)L.push(`- ${an.other+1}行目より下に別の表がある。対象は上の表だけ`);
+  if(an.dup)L.push(`- 全列が同じ行（重複）が ${an.dup} 件ある`);
+  if(sh.cfN)L.push('- 条件付き書式が設定されている（色はそのまま残す）');
+  L.push('',mdT(['列','見出し','型','役割','注意'],an.cols.slice(0,40).map(x=>[x.letter,x.name,TYPE_LABEL[x.type],ROLE[x.role],[...x.issues.map(i=>i.t),x.valList?`選択肢：${Array.isArray(x.valList)?x.valList.join('／'):x.valList}`:''].filter(Boolean).join('。')||'－'])));
+  if(an.cols.length>40)L.push(`（ほかに ${an.cols.length-40} 列あり）`);return L}
+function refLines(){const L=[];for(const i of S.refs){const sh=S.book.sheets[i];if(!sh||sh===AN().sheet)continue;const a=analyzeSheet(sh,null,S.book);
+  L.push(`## 「${sh.name}」`,`- 見出しは${a.hdr+1}行目、データは${a.hdr+2}行目から（いま約${a.dataRows.length}行）`,`- 列：${a.cols.slice(0,15).map(x=>`${x.letter}「${x.name}」（${TYPE_LABEL[x.type]}）`).join('、')}`,'')}return L}
+function sampleLines(){if(Q.mask==='struct')return[];const an=AN(),M=S.mask(),rows=sampleRows(3),cols=an.cols.slice(0,15);
+  return[`# サンプル（データの最初の${rows.length}行${Q.mask==='mask'?'。値は伏せ字':''}）`,mdT(cols.map(x=>x.name),rows.map(r=>cols.map(x=>M(x,an.sheet.rows[r]?.[x.c])))),
+    (Q.mask==='mask'?'伏せ字のため、名前や数字は実際とは違います。文字か数値か、日付の書き方などの形式は実データと同じです。':'')+'"…"（文字）は、数値や日付ではなく文字として入っている値です。'+(an.cols.length>15?`（16列目以降は省略）`:''),'']}
+function textPrep(cols){const L=[];for(const c of new Set(cols.filter(c=>c!==''&&c!=null))){const x=colOf(c);if(!x)continue;
+  if(x.issues.some(i=>i.id==='dtext'))L.push(`「${x.name}」には文字の日付が混ざっているので、日付に直してから使う（直せない値は行番号を知らせる）`);
+  if(x.issues.some(i=>i.id==='ntext'))L.push(`「${x.name}」に文字の数字が混ざっていれば、数値に直して計算する`);
+  if(x.issues.some(i=>i.id==='trim'))L.push(`「${x.name}」は前後の空白（全角を含む）を取り除いてから比べる（同じ値が別物として扱われないように）`);
+  if(x.issues.some(i=>i.id==='corp'))L.push(`「${x.name}」の「(株)」「㈱」「株式会社」の書き方の違いは、そろえてから比べる`);}return L}
+function readStep(){const an=AN(),L=[`「${an.sheet.name}」シートの${an.hdr+2}行目から最終行までを読み込む`];const ex=[];if(an.sub.length)ex.push('「合計」「小計」の行は除く');if(an.blank.length)ex.push('空白行は飛ばす');return L[0]+(ex.length?`（${ex.join('。')}）`:'')}
+function outStep(kind){const o=outName();if(Q.out.place==='book')return`結果を新しいブックにして、このブックと同じフォルダに「${o}_年月日.xlsx」（例：${o}_20261210.xlsx）という名前で保存する`;
+  return`「${o}」シートに書き出す。`+(Q.out.rerun==='rebuild'?'シートがすでにあれば中身を消して作り直す（なければ作る）':`実行するたびに「${o}_月日_時分」のような新しいシートを作る`)}
+function steps(){const an=AN(),c=Q.cat,S2=[],num=()=>S2;let need=[];
+  if(c==='agg'){const a=Q.agg,ax=[axisParse(a.row),axisParse(a.col)].filter(Boolean);S2.push(readStep());
+    if(a.conds.length)S2.push('次の条件をすべて満たす行だけを使う：'+a.conds.map(condText).join('、かつ'));
+    need=[...ax.map(p=>p.c),...a.vals.filter(v=>v!=='count'),...a.conds.map(q=>q.c)];S2.push(...textPrep(need));
+    if(ax.some(p=>p.u==='m'))S2.push('月は「2026年4月」の形で表す');if(ax.some(p=>p.u==='q'||p.u==='fy'))S2.push('年度は4月始まり（2026年4月〜2027年3月を2026年度）とする'+(ax.some(p=>p.u==='q')?'。四半期は4〜6月を第1四半期とする':''));
+    const vals=(a.vals.length?a.vals:['count']).map(v=>v==='count'?'件数（行の数）':`「${colOf(v)?.name}」の${CALC[a.calc]}`);
+    if(!a.row)S2.push('（「何ごとに」を選んでください）');
+    else if(a.col)S2.push(`「${axisName(a.row)}」を縦（行）、「${axisName(a.col)}」を横（列）に並べたクロス集計表を作り、各マスに${vals[0]}を入れる`);
+    else S2.push(`「${axisName(a.row)}」ごとに、${vals.join('・')}を求める`);
+    if(a.vals.some(v=>v!=='count'&&colOf(v)?.type==='time'))S2.push('時間の合計は表示形式を「[h]:mm」にする（24時間を超えても正しく表示されるように）');
+    if(a.vals.some(v=>v!=='count'&&colOf(v)?.k.emp))S2.push('集計する列の空白は0として扱う');
+    if(a.total)S2.push(a.col?'一番下に合計の行、一番右に合計の列を付ける':'一番下に合計の行を付ける');
+    if(a.ratio&&!a.col)S2.push('全体に対する割合（構成比、%）の列を付ける');
+    const rp=axisParse(a.row);
+    if(a.sort==='desc'||a.sort==='asc')S2.push(`${a.col?'合計':vals[0]}の${a.sort==='desc'?'大きい':'小さい'}順に並べる`);else if(rp?.u)S2.push('古い順に並べる');else S2.push(`「${axisName(a.row)}」の並びは、元の表に出てくる順にする`);
+    S2.push(outStep());S2.push(`見出しは太字で薄い背景色、${a.vals.some(v=>v!=='count'&&colOf(v)?.type==='time')?'':'数値は桁区切り（#,##0）、'}列幅は自動調整にする`);
+    if(Q.out.graph!=='none')S2.push(`集計表の右側に${Q.out.graph==='bar'?'棒グラフ':'折れ線グラフ'}を作る${a.col?`（「${axisName(a.row)}」ごとの系列）`:''}。合計の行・列はグラフに含めない`)}
+  else if(c==='filter'){const f=Q.filter;S2.push(readStep());need=[...f.conds.map(q=>q.c),f.split];S2.push(...textPrep(need));
+    const cols=f.cols==='all'?'すべての列':`次の列だけ：${cs(f.cols)}`;
+    if(f.mode==='extract'){S2.push(f.conds.length?'次の条件をすべて満たす行を探す：'+f.conds.map(condText).join('、かつ'):'（抜き出す条件を選んでください）');
+      S2.push(`見つかった行の${cols}を、見出し行と一緒に書き出す`);if(f.sortC)S2.push(`「${colOf(f.sortC)?.name}」の${f.sortD==='asc'?'小さい（古い）':'大きい（新しい）'}順に並べる`);
+      S2.push(outStep());S2.push('該当する行がなければ「該当なし」とメッセージを出す');S2.push('日付・数値の表示形式と列幅は元の表に合わせる')}
+    else{if(!f.split)S2.push('（分ける列を選んでください）');
+      else if(f.mode==='sheets'){S2.push(`「${colOf(f.split)?.name}」の値ごとに新しいシートを作り、シート名をその値にして、見出し行と該当する行（${cols}）を書き出す`);
+        S2.push('シート名に使えない文字（: \\ / ? * [ ]）は「_」に置き換え、31文字を超える場合は切り詰める','値が空白の行は「(空白)」シートにまとめる','同じ名前のシートがすでにあれば、中身を消して作り直す');}
+      else{S2.push(`「${colOf(f.split)?.name}」の値ごとに新しいブックを作り、見出し行と該当する行（${cols}）を書き出す`);
+        S2.push('このブックと同じフォルダに「分割_年月日」フォルダを作り、その中に「値.xlsx」という名前で保存する（例：分割_20261210\\担当A.xlsx）','ファイル名に使えない文字（\\ / : * ? " < > |）は「_」に置き換える','同じ名前のファイルがあれば上書きしてよいか確認する');}
+      if(f.split)S2.push('日付・数値の表示形式と列幅は元の表に合わせる')}}
+  else if(c==='clean'){const k=Q.clean,o=outName();S2.push(k.place==='new'?`「${an.sheet.name}」シートの表（見出しから最終行まで）を「${o}」シートに値としてコピーし（数式は値になる）、コピーした表の値を次のように直す（シートがすでにあれば作り直す）`:`実行前に「${an.sheet.name}」シートのコピー（「${sheetNameOK(an.sheet.name+'_元')}」）を作ってから、元の表の値を次のように直す`);
+    const F={trim:'前後の空白（全角の空白も含む）を取り除く',zen:'全角の英数字・記号を半角にそろえる（カタカナ・漢字はそのまま）',hank:'半角カタカナを全角にする',dtext:'文字の日付を本物の日付に直し、表示形式を yyyy/m/d にする。直せない値はそのまま残して行番号を知らせる',ntext:'文字の数字を数値に直す',corp:'「(株)」「（株）」「㈱」を「株式会社」に、「(有)」「（有）」「㈲」を「有限会社」にそろえる（前後の位置は元のまま）'};
+    let any=false;for(const id of Object.keys(F)){const cols=k.fix[id]||[];if(cols.length){any=true;S2.push(`${cs(cols)}：${F[id]}`)}}
+    if(k.blank){any=true;S2.push('途中の空白行を削除する')}
+    if(k.dup){any=true;S2.push(k.dupKey.length?`${cs(k.dupKey)}がすべて同じ行は重複とみなし、2つ目以降を削除する`:'すべての列が同じ行は重複とみなし、2つ目以降を削除する')}
+    if(!any)S2.push('（直す内容を選んでください）');
+    const fc=an.cols.filter(x=>x.formula);if(fc.length&&k.place!=='new')S2.push(`数式の列（${cs(fc.map(x=>x.c))}）は直さない`);
+    if(k.mark)S2.push(`直したセルは薄い黄色で塗り、「変更履歴」シートに 行・列・直す前・直した後 を一覧で残す（シートがあれば作り直す）`)}
+  else{const k=Q.check,R=[];S2.push(readStep());if(k.conds.length)S2.push('チェックするのは、次の条件をすべて満たす行だけ：'+k.conds.map(condText).join('、かつ'));
+    if(k.reqOn&&k.req.length)R.push(`${cs(k.req)}が空白のセル`);
+    if(k.limOn&&k.limC)R.push(`「${colOf(k.limC)?.name}」が ${k.limV||'（上限）'} を超えるセル`);
+    if(k.odOn&&k.odD)R.push(`「${colOf(k.odD)?.name}」が今日より前の日付${k.odS?`で、かつ「${colOf(k.odS)?.name}」が「${k.odV||'（完了を表す値）'}」でない行`:'の行'}（期限切れ）`);
+    if(k.dupOn)R.push(k.dup.length?`${cs(k.dup)}が同じ行の2つ目以降（重複）`:'すべての列が同じ行の2つ目以降（重複）');
+    if(k.listOn&&k.listC){const x=colOf(k.listC);R.push(`「${x?.name}」が決められた値（${Array.isArray(x?.valList)?x.valList.join('／'):x?.valList||'（値の一覧）'}）以外のセル`)}
+    need=[k.limC,k.odD,k.odS,...k.dup];S2.push(...textPrep(need));
+    if(R.length)S2.push('次の問題を見つける：\n'+R.map((r,i)=>`   ${String.fromCharCode(97+i)}. ${r}`).join('\n'));else S2.push('（チェックする内容を選んでください）');
+    if(k.how!=='list')S2.push(`見つけたセル${(k.odOn&&k.odD!=='')||k.dupOn?'（'+[k.odOn&&k.odD!==''?'期限切れ':'',k.dupOn?'重複':''].filter(Boolean).join('・')+'は行全体）':''}を${k.color}で塗る。実行のたびに、前回このマクロが付けた色（${k.color}）だけを消してから付け直す（元から付いている色は消さない）`);
+    if(k.how!=='color')S2.push(`「${outName()}」シートに 行番号・列・内容 を一覧で書き出す（シートがあれば作り直す）。問題がなければ「問題なし」と書く`);
+    S2.push('最後に、問題の件数を種類ごとにメッセージで表示する')}
+  return S2}
+function safeLines(){const L=[];for(const[k,t]of SAFE){if(!Q.safe[k])continue;
+  if(k==='keep'){if(Q.cat==='clean'&&Q.clean.place==='inplace')L.push('- 元の表を直す前に、必ずシートのコピーを作る');else if(Q.cat==='check')L.push(`- 元データ（「${AN().sheet.name}」シート）の値は変更しない（色を付けるだけ）`);else L.push(`- 元データ（「${AN().sheet.name}」シート）は変更しない`)}
+  else L.push('- '+t)}return L}
+function asks(){return['# 返してほしいもの','1. VBAコード全文（そのまま貼り付けられる形で）',`2. 貼り付け先（${pasteTo()}）・保存形式（.xlsm）・実行までの手順を、マクロを使ったことがない人にもわかる言葉で`,'3. 動作確認のしかた（どこを見れば正しく動いたとわかるか）','4. 仕様の中で前提を置いたところ','','わからない点があれば、コードを書く前に質問してください。']}
+function specBody(){const an=AN(),pv=preview(),L=[];
+  L.push('# 目的',purpose(),'','# 環境',...envLines(),'','# ブックの構造',...bookLines(),'',`# 対象の表（「${an.sheet.name}」シート）`,...tableLines(),'');
+  const rl=refLines();if(rl.length)L.push('# 参考にするシート',...rl);
+  L.push(...sampleLines());
+  L.push('# 処理内容',...steps().map((s,i)=>`${i+1}. ${s}`),'');
+  if(pv.h.length)L.push('# 完成イメージ',mdT(pv.h,pv.rows),...(pv.note?[pv.note]:[]),'');
+  L.push('# 守ってほしいこと',...safeLines(),'');
+  if(Q.note.trim())L.push('# 補足',Q.note.trim(),'');return L}
+function buildPrompt(){const head=`あなたはExcel VBAの専門家です。マクロに詳しくない人が、あなたの書いたコードを${pasteTo()}に貼り付けて使います。次の仕様で、そのまま動くVBAを書いてください。`;
+  const body=specBody();
+  if(!Q.two)return[[head,'',...body,...asks()].join('\n')];
+  return[[head.replace('次の仕様で、そのまま動くVBAを書いてください。','次の仕様でVBAを作る前に、仕様を確認させてください。'),'',...body,'# 今回お願いしたいこと（まだコードは書かないでください）','1. この仕様をどう理解したかを、処理の流れとして箇条書きで示してください','2. あいまいな点・確認したい点を質問してください（5つまで）','3. 速く・安全に動かすための提案があれば挙げてください'].join('\n'),
+    ['確認ありがとうございます。質問への答えと修正点は下のとおりです。この内容で、最初にお伝えした仕様どおりのVBAを書いてください。','','# 質問への答え・修正点','- （ここに書き足してください）','',...asks()].join('\n')]}
+function buildFix(){if(!S.an)return'';const F=Q.fix,sym={err:'実行するとエラーで止まった',wrong:'動いたが、結果が思っていたものと違う',none:'実行しても何も起きない',slow:'とても時間がかかる（終わらない）'}[F.sym];
+  const L=['先ほどのVBAを実行したところ、うまく動きませんでした。原因を説明してから、直したコード全文を示してください。','','# 起きたこと',`- ${sym}`];
+  if(F.err.trim())L.push(`- エラーの文言：${F.err.trim()}`);if(F.line.trim())L.push(`- 止まった行（「デバッグ」を押したとき黄色になった行）：${F.line.trim()}`);if(F.diff.trim())L.push(`- 期待していた結果との違い：${F.diff.trim()}`);
+  const an=AN();L.push('','# 元の仕様（要点）',`- 目的：${purpose()}`,`- 環境：${envLines()[0].slice(2)}、貼り付け先は${pasteTo()}`,`- 対象の表：「${an.sheet.name}」シート、見出しは${an.hdr+1}行目、データは${an.hdr+2}行目から最終行まで`,'','## 列',mdT(['列','見出し','型'],an.cols.slice(0,25).map(x=>[x.letter,x.name,TYPE_LABEL[x.type]])),'','## 処理内容',...steps().map((s,i)=>`${i+1}. ${s}`),'','# お願い','- 一から書き直さず、原因の箇所を直してください','- 直した箇所にコメントを付けてください','- 同じ問題が起きないよう、シート名・列の存在チェックなどの確認を足してください','- 貼り付け直す手順（どのコードをどこに貼るか）も書いてください');
+  return L.join('\n')}
+
+/* =========================================================
+   架空のデモデータ（実在の人物・会社とは関係ありません）
+   ========================================================= */
+function makeDemo(kind){const R=rnd(kind==='sales'?42:kind==='exp'?7:99),pick=a=>a[Math.floor(R()*a.length)];
+  const C={s:v=>({v,t:'s'}),n:(v,k)=>({v,t:'n',k:k||''}),d:(y,m,d)=>({v:date2serial(y,m,d),t:'d',k:'d'}),dt:(y,m,d)=>({v:`${y}/${m}/${d}`,t:'s'}),tm:(h,mi)=>({v:(h*60+mi)/1440,t:'tm',k:'t'})};
+  const days=(y,m0,m1)=>{const o=[];for(let m=m0;m<=m1;m++){const yy=m>12?y+1:y,mm=m>12?m-12:m;for(let d=1;d<=31;d++){const D=new Date(Date.UTC(yy,mm-1,d));if(D.getUTCMonth()!==mm-1)break;const w=D.getUTCDay();if(w&&w<6)o.push([yy,mm,d])}}return o};
+  const sheet=(name,rows,extra={})=>{let maxR=rows.length-1,maxC=0;rows.forEach(r=>{if(r)maxC=Math.max(maxC,r.length-1)});return{name,rows,maxR,maxC,merges:[],vals:[],cfN:0,tables:[],state:'visible',...extra}};
+  if(kind==='sales'){
+    const P=['佐藤 健','鈴木 美咲','高橋 大輔','田中 優子','伊藤 翔','渡辺 彩'],CL=['アオバ商事','みどり物流','サクラ工業','ひかり食品','あおぞら電機','つばさ建設','やまと薬品','いろは出版'];
+    const GD=[['クラウド会計 基本',120000],['クラウド会計 上位',240000],['導入支援',80000],['保守サポート',36000],['研修パック',150000]];
+    const rows=[[C.s('2026年度 上期 売上明細（架空のデータ）')],[],['受注日','担当者','取引先','区分','商品','数量','単価','金額','備考'].map(C.s)];
+    const ds=days(2026,4,9).flatMap(x=>R()<.25?[]:R()<.5?[x,x]:[x]);let i=0,prevM=4,sum=0;
+    for(const[y,m,d]of ds){if(m!==prevM&&prevM===4){rows.push([null,null,C.s('4月 小計'),null,null,null,null,{...C.n(sum,'c'),f:1}]);prevM=m}
+      i++;if(i===64)rows.push([]);
+      const p=pick(P),cl=pick(CL),g=pick(GD),q=1+Math.floor(R()*4),r=R();
+      const cln=r<.12?`(株)${cl}`:r<.2?`㈱${cl}`:`株式会社${cl}`,pn=R()<.05?p+' ':R()<.03?p+'　':p;
+      const amt=q*g[1];if(m===4)sum+=amt;
+      rows.push([R()<.04?C.dt(y,m,d):C.d(y,m,d),C.s(pn),C.s(cln),C.s(R()<.35?'新規':'既存'),C.s(g[0]),C.n(q),C.n(g[1],'c'),{...C.n(amt,'c'),f:1},R()<.08?C.s(pick(['値引きあり','分納（2回）','請求書は月末締め','見積番号の付け替えあり'])):null])}
+    const s1=sheet('売上明細',rows,{merges:[{r0:0,c0:0,r1:0,c1:8}],vals:[{rs:[{r0:3,c0:3,r1:400,c1:3}],list:['新規','既存']}]});
+    const m=[['担当者コード','担当者名','部署'].map(C.s),...P.map((p,j)=>[C.s('S'+String(j+1).padStart(3,'0')),C.s(p),C.s(j<3?'営業1課':'営業2課')])];
+    return{fileName:'デモ：売上明細（架空のデータ）',source:'demo',sheets:[s1,sheet('担当者マスタ',m)],hasVba:false,names:[]}}
+  if(kind==='exp'){
+    const P=[['山本 結衣','総務部'],['中村 拓也','営業部'],['小林 真央','開発部'],['加藤 誠','営業部'],['吉田 さくら','経理部']];
+    const F=[['交通費',300,12000],['宿泊費',8000,19000],['会議費',1000,8000],['接待交際費',5000,40000],['消耗品費',200,9000],['通信費',1000,6000]];
+    const PAY={交通費:['JR東日本','東京メトロ','タクシー'],宿泊費:['ビジネスホテル東','駅前ホテル','シティイン'],会議費:['カフェ ミナト','貸会議室ルーム'],接待交際費:['和食 こもれび','レストラン 青葉'],消耗品費:['オフィス用品店','家電量販店'],通信費:['携帯電話料金','モバイルWi-Fi']};
+    const rows=[['申請番号','申請日','申請者','部署','費目','金額','支払先','承認状況','精算予定日','備考'].map(C.s)];
+    const ds=days(2026,9,11);let n=0;
+    for(let k=0;k<150;k++){const[y,m,d]=ds[Math.floor(k/150*ds.length)],p=pick(P),f=pick(F);n++;
+      let amt=Math.round((f[1]+R()*(f[2]-f[1]))/10)*10;const st=m<11?(R()<.85?'承認済':R()<.5?'差戻し':'未承認'):(R()<.5?'未承認':'承認済');
+      const pm=m===12?1:m+1,py=m===12?y+1:y;
+      rows.push([C.s(`E-2026-${String(n).padStart(4,'0')}`),C.d(y,m,d),C.s(p[0]),C.s(p[1]),C.s(f[0]),R()<.04?null:C.n(amt,'c'),R()<.035?null:C.s(pick(PAY[f[0]])),C.s(st),C.d(py,pm,10),R()<.1?C.s(pick(['領収書は後日提出','往復分','2名分','出張（大阪）'])):null]);
+      if(k===40||k===97)rows.push(rows.at(-1).map(x=>x&&{...x}))}
+    const last=rows.length-1;
+    return{fileName:'デモ：経費精算（架空のデータ）',source:'demo',sheets:[sheet('経費申請',rows,{tables:[{name:'T_経費',r0:0,c0:0,r1:last,c1:9,hdr:true}],vals:[{rs:[{r0:1,c0:7,r1:last,c1:7}],list:['未承認','承認済','差戻し']}]})],hasVba:false,names:[]}}
+  /* 勤怠 */
+  const P=[['00123','木村 陽介'],['00145','林 千尋'],['00210','清水 亮'],['00238','森 あかり'],['00301','池田 悠']];
+  const rows=[[C.s('勤怠記録 2026年11月（架空のデータ）')],['日付','社員番号','氏名','出勤','退勤','休憩(分)','勤務時間','区分'].map(C.s)];
+  for(const[y,m,d]of days(2026,11,11))for(const p of P){const r=R();
+    if(r<.05){rows.push([C.d(y,m,d),C.s(p[0]),C.s(p[1]),null,null,null,null,C.s('有休')]);continue}
+    const a=8*60+30+Math.floor(R()*50),b=17*60+30+Math.floor(R()*180),miss=R()<.03,brk=60;
+    rows.push([C.d(y,m,d),C.s(p[0]),C.s(p[1]),C.tm(Math.floor(a/60),a%60),miss?null:C.tm(Math.floor(b/60),b%60),C.n(brk),miss?{v:'',t:'s',f:1}:{...C.tm(Math.floor((b-a-brk)/60),(b-a-brk)%60),f:1},C.s(R()<.2?'在宅':'出勤')])}
+  return{fileName:'デモ：勤怠（架空のデータ）',source:'demo',sheets:[sheet('勤怠_2026年11月',rows,{merges:[{r0:0,c0:0,r1:0,c1:7}],vals:[{rs:[{r0:2,c0:7,r1:200,c1:7}],list:['出勤','在宅','有休','欠勤']}]})],hasVba:false,names:[]}}
+
+/* =========================================================
+   画面
+   ========================================================= */
+const S={book:null,si:0,refs:new Set(),hdr:{},an:null,M:null,mask:()=>S.M};
+const opt=(v,l,sel)=>`<option value="${esc(v)}" ${String(v)===String(sel)?'selected':''}>${esc(l)}</option>`;
+const pill=(attr,v,l,cur,extra='')=>`<button type="button" class="pill" data-${attr}="${esc(v)}" aria-pressed="${String(v)===String(cur)}" ${extra}>${l}</button>`;
+const chk=(attrs,on,label,dis)=>`<label><input type="checkbox" ${attrs} ${on?'checked':''} ${dis?'disabled':''}> ${label}</label>`;
+const radio=(name,v,l,cur)=>`<label><input type="radio" name="${name}" value="${esc(v)}" ${String(v)===String(cur)?'checked':''}> ${l}</label>`;
+const getP=p=>p.split('.').reduce((o,k)=>o?.[k],Q);
+const setP=(p,v)=>{const ks=p.split('.'),last=ks.pop();ks.reduce((o,k)=>o[k],Q)[last]=v};
+
+/* ---------- 読み込み ---------- */
+const ERR={NOTZIP:'Excelの .xlsx / .xlsm 形式ではないようです。古い形式（.xls）は、Excelで開いて「名前を付けて保存」→「Excel ブック (*.xlsx)」で保存し直してから入れてください。',XLSB:'バイナリ形式（.xlsb）は読めません。Excelで「名前を付けて保存」→「Excel ブック (*.xlsx)」で保存し直してから入れてください。',NOTXL:'Excelのファイルではないようです。',NOSHEET:'読み取れるシートがありませんでした。'};
+async function openFile(f){const er=$('#err');er.textContent='';if(!f)return;er.textContent='読み取り中…';
+  try{const buf=await f.arrayBuffer(),ext=f.name.split('.').pop().toLowerCase();let book;
+    if(/^(csv|tsv|txt)$/.test(ext)){const g=parseDelim(decodeText(buf));if(!g.length)throw new Error('NOSHEET');book=textBook(g,f.name,'csv',sheetNameOK(f.name.replace(/\.[^.]+$/,'')))}
+    else if(ext==='xls')throw new Error('NOTZIP');else book=await parseXlsx(buf,f.name);
+    load(book);er.textContent=''}catch(e){if(!ERR[e.message])console.error(e);er.textContent='読み取れませんでした：'+(ERR[e.message]||e.message)}}
+function load(book){S.book=book;S.hdr={};S.refs=new Set();
+  const vis=book.sheets.map((s,i)=>({i,n:s.maxR})).filter(x=>book.sheets[x.i].state==='visible'&&x.n>=0);S.si=(vis.sort((a,b)=>b.n-a.n)[0]||{i:0}).i;
+  if(book.source==='demo')book.sheets.forEach((s,i)=>{if(i!==S.si)S.refs.add(i)});
+  analyze();initQ();$('#main').classList.remove('hide');$('#fixSec').classList.remove('hide');renderAll();$('#main').scrollIntoView({behavior:'smooth'})}
+function analyze(){const sh=S.book.sheets[S.si];S.an=analyzeSheet(sh,S.hdr[S.si],S.book)}
+
+/* ---------- 初期値（表に合わせておすすめを入れる） ---------- */
+function pickVal(an){const ms=an.cols.filter(x=>x.role==='money');return ms.find(x=>/金額|売上|合計|実績|総額/.test(x.name))||ms.at(-1)||an.cols.find(x=>x.type==='time'&&/勤務|労働|時間/.test(x.name))||an.cols.find(x=>x.role==='qty'&&!/休憩/.test(x.name))||null}
+const dUnit=(c)=>periods(c,'m').length>1?'m':'d';
+function initQ(){const an=S.an,by=r=>an.cols.find(x=>x.role===r),money=pickVal(an),date=by('date');
+  const key=by('person')||by('client')||by('cat')||by('item')||by('dept');
+  Q.agg={row:key?`c:${key.c}`:date?`p:${date.c}:${dUnit(date.c)}`:'',col:'',vals:money?[money.c]:['count'],calc:'sum',total:true,ratio:false,sort:'none',conds:[]};
+  if(key&&date&&money&&periods(date.c,'m').length>1)Q.agg.col=`p:${date.c}:m`;
+  Q.filter={mode:'extract',conds:[],split:(by('person')||by('dept')||by('client')||key)?.c??'',cols:'all',sortC:'',sortD:'asc'};
+  const st=by('status');if(st){const v=[...st.dist.keys()].find(x=>!/完了|済|承認済/.test(x));if(v)Q.filter.conds=[{c:st.c,op:'eq',v}]}
+  if(!Q.filter.conds.length&&money)Q.filter.conds=[{c:money.c,op:'ge',v:''}];
+  const fix={};for(const id of['trim','zen','hank','dtext','ntext','corp'])fix[id]=an.cols.filter(x=>x.issues.some(i=>i.id===id)&&!x.formula).map(x=>x.c);
+  Q.clean={fix,dupKey:[],dup:an.dup>0,blank:an.blank.length>0,place:'new',mark:true};
+  const req=an.cols.filter(x=>x.k.emp&&!/memo|other/.test(x.role)&&x.type!=='empty'&&!x.formula).map(x=>x.c);
+  const done=st?[...st.dist.keys()].find(x=>/完了|済/.test(x))||'':'';
+  const dd=an.cols.filter(x=>x.role==='date');const od=dd.find(x=>/期限|予定|締切|納期/.test(x.name))||null;
+  const lst=an.cols.find(x=>x.valList)||null;
+  const off=an.cols.find(x=>x.role==='cat'&&[...x.dist.keys()].some(v=>/有休|有給|休暇|欠勤|休日/.test(v)));
+  Q.check={conds:off?[{c:off.c,op:'ne',v:[...off.dist.keys()].find(v=>/有休|有給|休暇|欠勤|休日/.test(v))}]:[],req,reqOn:req.length>0,limC:money?.c??'',limV:'',limOn:false,odD:od?.c??(dd[0]?.c??''),odS:st?.c??'',odV:done,odOn:!!(od&&st),dup:[],dupOn:an.dup>0,listC:lst?.c??'',listOn:!!lst,how:'both',color:'黄色'};
+  Q.out={...Q.out,name:'',edited:false,place:'sheet',graph:'none',rerun:'rebuild'};Q.step=0;
+  if(!['agg','filter','clean','check'].includes(Q.cat))Q.cat='agg'}
+
+/* ---------- ① 表 ---------- */
+function renderSheet(){const b=S.book,an=S.an;
+  $('#sum').textContent=`${b.fileName}／シート ${b.sheets.length}枚${b.hasVba?'／既存のマクロあり':''}`;
+  $('#sheets').innerHTML=b.sheets.map((s,i)=>pill('si',i,`${esc(s.name)}<small>${s.maxR<0?'空':`${(s.maxR+1).toLocaleString()}行`}${s.state!=='visible'?'・非表示':''}</small>`,S.si)).join('');
+  const others=b.sheets.map((s,i)=>i).filter(i=>i!==S.si);
+  $('#refsW').classList.toggle('hide',!others.length);
+  $('#refs').innerHTML=others.map(i=>chk(`data-ref="${i}"`,S.refs.has(i),esc(b.sheets[i].name))).join('');
+  $('#hdrSel').innerHTML=Array.from({length:Math.min(30,Math.max(1,an.sheet.maxR+1))},(_,r)=>opt(r,`${r+1}行目`,an.hdr)).join('');
+  $('#shNameW').classList.toggle('hide',b.source!=='paste'&&b.source!=='csv');$('#shName').value=an.sheet.name;
+  /* プレビュー */
+  const r0=Math.max(0,an.hdr-2),r1=Math.min(an.sheet.maxR,r0+15,LIMIT-1),c1=Math.min(an.c1,an.c0+11),wn=new Set();
+  const subS=new Set(an.sub),blS=new Set(an.blank);
+  let h=`<table class="grid"><thead><tr><th></th>${Array.from({length:c1-Math.max(0,an.c0-0)+1},(_,j)=>`<th>${colL(an.c0+j)}</th>`).join('')}${an.c1>c1?'<th>…</th>':''}</tr></thead><tbody>`;
+  for(let r=r0;r<=r1;r++){const cls=r<an.hdr?'ti':r===an.hdr?'hh':subS.has(r)?'sb':blS.has(r)?'bl':r>an.last?'out':'dt';
+    h+=`<tr class="${cls}"><th><button type="button" class="rn" data-hdr="${r}" title="${r+1}行目を見出しにする">${r+1}</button></th>`;
+    for(let c=an.c0;c<=c1;c++){const x=an.sheet.rows[r]?.[c],cl=an.cols.find(k=>k.c===c);let w='';
+      if(x&&cls==='dt'&&x.t==='s'){const s=String(x.v);if(s!==s.trim()||(cl?.type==='date'&&parseDateText(s))||(/money|num|pct/.test(cl?.type)&&NUM_RE.test(s)))w='wn'}
+      const mg=an.merges.find(m=>m.r0<=r&&m.r1>=r&&m.c0<=c&&m.c1>=c);
+      h+=`<td class="${w}${mg?' mg':''}${x?.f?' fx':''}">${esc(disp(x).slice(0,24))}</td>`}
+    h+=(an.c1>c1?'<td>…</td>':'')+'</tr>'}
+  $('#grid').innerHTML=h+'</tbody></table>';
+  const N=[];N.push(`見出しは <b>${an.hdr+1}行目</b>、データは <b>${an.hdr+2}〜${an.last+1}行目</b>（約${(an.partial?an.last-an.hdr:an.dataRows.length).toLocaleString()}行・${an.cols.length}列）`);
+  if(an.partial)N.push(`行が多いため、型の判定は先頭${LIMIT.toLocaleString()}行で行いました`);
+  if(an.sheet.tables[0])N.push(`Excelのテーブル「${esc(an.sheet.tables[0].name)}」を見つけました`);
+  if(an.sub.length)N.push(`「合計」「小計」の行が ${an.sub.length} 行あります（${an.sub.slice(0,3).map(r=>r+1).join('・')}行目など）。データから除きます`);
+  if(an.blank.length)N.push(`途中に空白行が ${an.blank.length} 行あります`);
+  if(an.merges.length)N.push(`結合セルが ${an.merges.length} か所あります${an.mergeData.length?'（データの中にもあります）':''}`);
+  if(an.other!=null)N.push(`${an.other+1}行目より下に別の表があるようです。対象は上の表だけにしています`);
+  if(an.dup)N.push(`すべての列が同じ行（重複）が ${an.dup} 件あります`);
+  if(b.hasVba)N.push('このブックには既存のマクロがあります（名前がかぶらないよう指示文に入れます）');
+  $('#notes').innerHTML=N.map(t=>`<li>${t}</li>`).join('');
+  $('#colT').innerHTML=an.cols.map(x=>`<tr><td data-l="列">${x.letter}</td><td data-l="見出し"><b>${esc(x.name)}</b></td><td data-l="型">${TYPE_LABEL[x.type]}</td><td data-l="役割"><select data-role="${x.c}" aria-label="${esc(x.name)}の役割">${ROLES.map(r=>opt(r[0],r[1],x.role)).join('')}</select></td><td data-l="気づいたこと">${x.issues.length||x.valList?[...x.issues.map(i=>`<span class="iss ${/formula|merged/.test(i.id)?'':'w'}">${esc(i.t)}</span>`),x.valList?`<span class="iss">選択肢：${esc(Array.isArray(x.valList)?x.valList.join('／'):x.valList)}</span>`:''].join(' '):'<span class="sub">－</span>'}</td></tr>`).join('')}
+
+/* ---------- ② やりたいこと ---------- */
+function candidates(){const an=S.an,by=r=>an.cols.find(x=>x.role===r),C=[];
+  const money=pickVal(an),date=by('date'),person=by('person'),client=by('client'),cat=by('cat'),st=by('status'),dept=by('dept');
+  const du=date?dUnit(date.c):'m';
+  if(date&&money)C.push({p:1,t:`${date.name}の${du==='m'?'月':'日'}ごとに「${money.name}」を集計`,d:du==='m'?'月別の推移表を作ります':'日別の表を作ります',cat:'agg',f:()=>{Object.assign(Q.agg,{row:`p:${date.c}:${du}`,col:'',vals:[money.c],calc:'sum',total:true,ratio:false,sort:'none'})}});
+  const who=person||client;
+  if(who&&money&&date)C.push({p:2,t:`${who.name}×${du==='m'?'月':'日'}のクロス集計`,d:`「${who.name}」を縦、${du==='m'?'月':'日付'}を横に並べた表`,cat:'agg',f:()=>{Object.assign(Q.agg,{row:`c:${who.c}`,col:`p:${date.c}:${du}`,vals:[money.c],calc:'sum',total:true,sort:'desc'})}});
+  if(who&&money)C.push({p:9,t:`${who.name}別のランキング`,d:`「${money.name}」の合計が大きい順＋構成比`,cat:'agg',f:()=>{Object.assign(Q.agg,{row:`c:${who.c}`,col:'',vals:[money.c],calc:'sum',total:true,ratio:true,sort:'desc'})}});
+  if(cat&&money&&cat!==who)C.push({p:10,t:`${cat.name}ごとに集計`,d:`「${cat.name}」別の${money.name}と件数`,cat:'agg',f:()=>{Object.assign(Q.agg,{row:`c:${cat.c}`,col:'',vals:[money.c],calc:'sum',total:true,ratio:true,sort:'desc'})}});
+  const sp=person||dept||client;
+  if(sp)C.push({p:8,t:`${sp.name}ごとにシートを分ける`,d:'値ごとに別々のシートへ書き出します',cat:'filter',f:()=>{Object.assign(Q.filter,{mode:'sheets',split:sp.c})}});
+  if(st){const v=[...st.dist.keys()].find(x=>!/完了|済/.test(x));if(v)C.push({p:7,t:`「${st.name}」が「${v}」の行を抜き出す`,d:'条件に合う行だけを別シートへ',cat:'filter',f:()=>{Object.assign(Q.filter,{mode:'extract',conds:[{c:st.c,op:'eq',v}]})}})}
+  const fixN=an.cols.reduce((n,x)=>n+x.issues.filter(i=>/dtext|ntext|trim|zen|hank|corp/.test(i.id)).length,0);
+  if(fixN||an.dup)C.push({p:3,t:'表記と形式をそろえる',d:[...new Set(an.cols.flatMap(x=>x.issues.filter(i=>/dtext|ntext|trim|zen|hank|corp/.test(i.id)).map(i=>({dtext:'文字の日付',ntext:'文字の数字',trim:'前後の空白',zen:'全角英数字',hank:'半角カナ',corp:'(株)の書き方'}[i.id]))))].concat(an.dup?['重複行']:[]).join('・')+' を直します',cat:'clean',f:()=>{}});
+  const dl=an.cols.find(x=>x.role==='date'&&/期限|予定|締切|納期/.test(x.name));
+  if(dl&&st)C.push({p:4,t:'期限切れ・未完了に色を付ける',d:`「${dl.name}」が過ぎていて「${st.name}」が完了でない行`,cat:'check',f:()=>{Object.assign(Q.check,{odOn:true,odD:dl.c,odS:st.c})}});
+  const emp=an.cols.filter(x=>x.k.emp&&!/memo|other/.test(x.role)&&!x.formula);
+  if(emp.length)C.push({p:5,t:'未入力をチェックする',d:`${emp.slice(0,3).map(x=>`「${x.name}」`).join('')}などの空白に色を付けます`,cat:'check',f:()=>{Object.assign(Q.check,{reqOn:true,req:emp.map(x=>x.c)})}});
+  if(an.dup)C.push({p:6,t:'重複している行を見つける',d:`いま ${an.dup} 件あります`,cat:'check',f:()=>{Object.assign(Q.check,{dupOn:true})}});
+  if(money&&cat)C.push({p:11,t:`「${money.name}」の上限超えをチェック`,d:'決めた金額を超える行に色を付けます',cat:'check',f:()=>{Object.assign(Q.check,{limOn:true,limC:money.c})}});
+  return C.sort((a,b)=>a.p-b.p).slice(0,9)}
+const CATS=[['agg','集計する'],['filter','抜き出す・分ける'],['clean','表記をそろえる'],['check','チェックして色を付ける']];
+function axisOpts(sel,none){const an=S.an,o=[none?opt('',none,sel):opt('','（選んでください）',sel)];
+  for(const x of an.cols){if(x.type==='empty')continue;if(x.role==='date'||x.type==='date'){for(const u of['m','q','fy','y','d'])o.push(opt(`p:${x.c}:${u}`,`${x.name}（${UNIT[u]}）`,sel))}
+    else if(!/money|num|pct|time/.test(x.type)&&x.role!=='memo')o.push(opt(`c:${x.c}`,x.name,sel))}return o.join('')}
+function colOpts(sel,filter,none='（選んでください）'){return opt('',none,sel)+S.an.cols.filter(filter||(()=>true)).map(x=>opt(x.c,`${x.name}（${x.letter}列）`,sel)).join('')}
+function condsUI(scope){const cs=getP(scope+'.conds');
+  return`<div class="conds">${cs.map((q,i)=>{const x=colOf(q.c),ops=opsFor(x);if(x&&!ops.includes(q.op))q.op=ops[0];
+    return`<div class="cond"><select data-cond="${scope}" data-i="${i}" data-f="c" aria-label="列">${colOpts(q.c,x=>x.type!=='empty')}</select><select data-cond="${scope}" data-i="${i}" data-f="op" aria-label="条件">${ops.map(o=>opt(o,OPS[o],q.op)).join('')}</select>${NOVAL.has(q.op)?'':`<input data-cond="${scope}" data-i="${i}" data-f="v" value="${esc(q.v)}" placeholder="${x?.type==='date'?'例：2026/10/1':/money|num|pct/.test(x?.type)?'例：100000':'値'}" aria-label="値">`}<button type="button" class="mini" data-delc="${scope}" data-i="${i}" aria-label="この条件を消す">×</button></div>`}).join('')}
+    ${cs.length<3?`<button type="button" class="mini add" data-addc="${scope}">＋ 条件を足す</button>`:''}</div>`}
+function renderWant(){const an=S.an;
+  $('#cands').innerHTML=candidates().map((c,i)=>`<button type="button" class="cand" data-cand="${i}"><span class="ctag">${CATS.find(k=>k[0]===c.cat)[1]}</span><b>${esc(c.t)}</b><span class="sub">${esc(c.d)}</span></button>`).join('')||'<p class="sub">おすすめが見つかりませんでした。下から選んでください。</p>';
+  $('#cats').innerHTML=CATS.map(c=>pill('cat',c[0],c[1],Q.cat)).join('');
+  let h='';const nums=x=>/money|num|pct|time/.test(x.type);
+  if(Q.cat==='agg'){const a=Q.agg;const onlyCount=!a.vals.some(v=>v!=='count');
+    h+=`<div class="sel"><label>何ごとに（縦に並べる）<select data-bind="agg.row">${axisOpts(a.row)}</select></label><label>横にも並べる（クロス集計・任意）<select data-bind="agg.col">${axisOpts(a.col,'横には並べない')}</select></label></div>
+    <div class="fld"><span>何を</span><div class="checks row2">${an.cols.filter(nums).map(x=>chk(`data-multi="agg.vals" value="${x.c}"`,a.vals.includes(x.c),esc(x.name))).join('')}${chk('data-multi="agg.vals" value="count"',a.vals.includes('count'),'件数（行の数）')}</div>${a.col&&a.vals.length>1?'<span class="warn">横にも並べるときは、最初の1つだけを使います</span>':''}</div>
+    <div class="fld"><span>計算のしかた</span><div class="pills">${Object.entries(CALC).filter(e=>e[0]!=='count').map(([k,l])=>pill('calc',k,l,a.calc,onlyCount?'disabled':'')).join('')}</div></div>
+    <div class="fld"><span>付け足すもの</span><div class="checks row2">${chk('data-bind="agg.total"',a.total,'合計の行'+(a.col?'・列':''))}${a.col?'':chk('data-bind="agg.ratio"',a.ratio,'構成比（%）')}<label style="grid-column:1/-1;max-width:420px">並べ方 <select data-bind="agg.sort" style="flex:1">${opt('none','元の順（日付なら古い順）',a.sort)}${opt('desc','大きい順',a.sort)}${opt('asc','小さい順',a.sort)}</select></label></div></div>
+    <div class="fld"><span>絞り込み（任意）</span>${condsUI('agg')}</div>`}
+  else if(Q.cat==='filter'){const f=Q.filter;
+    h+=`<div class="fld"><span>しかた</span><div class="pills">${[['extract','条件に合う行を抜き出す'],['sheets','値ごとにシートを分ける'],['books','値ごとに別のファイルに分ける']].map(m=>pill('fmode',m[0],m[1],f.mode)).join('')}</div></div>`;
+    if(f.mode==='extract')h+=`<div class="fld"><span>抜き出す条件</span>${condsUI('filter')}</div><div class="sel"><label>並べ替え（任意）<select data-bind="filter.sortC">${colOpts(f.sortC,null,'並べ替えない')}</select></label><label>順番<select data-bind="filter.sortD">${opt('asc','小さい順・古い順',f.sortD)}${opt('desc','大きい順・新しい順',f.sortD)}</select></label></div>`;
+    else h+=`<div class="sel"><label>分ける列<select data-bind="filter.split">${colOpts(f.split,x=>!/money|num|pct|time|date|empty/.test(x.type)&&x.role!=='memo')}</select></label></div>${f.split!==''&&colOf(f.split)?`<p class="sub">「${esc(colOf(f.split).name)}」には ${colOf(f.split).distinct} 種類の値があるので、${colOf(f.split).distinct}${f.mode==='sheets'?'枚のシート':'個のファイル'}ができます。</p>`:''}`;
+    h+=`<div class="fld"><span>書き出す列</span><div class="radio">${radio('fcols','all','すべての列',f.cols==='all'?'all':'pick')}${radio('fcols','pick','選んだ列だけ',f.cols==='all'?'all':'pick')}</div>${f.cols!=='all'?`<div class="checks row2">${an.cols.map(x=>chk(`data-multi="filter.cols" value="${x.c}"`,f.cols.includes(x.c),esc(x.name))).join('')}</div>`:''}</div>`}
+  else if(Q.cat==='clean'){const k=Q.clean;const FX=[['trim','前後の空白を取る'],['zen','全角の英数字を半角にする'],['hank','半角カタカナを全角にする'],['dtext','文字の日付を本物の日付にする'],['ntext','文字の数字を数値にする'],['corp','(株)・㈱を「株式会社」にそろえる']];
+    h+=`<p class="sub">①で見つかった問題がある列だけを表示しています。</p><div class="fixes">`;
+    for(const[id,l]of FX){const cols=an.cols.filter(x=>x.issues.some(i=>i.id===id));h+=`<div class="fx"><b>${l}</b>${cols.length?`<div class="checks row2">${cols.map(x=>chk(`data-fix="${id}" value="${x.c}"`,(k.fix[id]||[]).includes(x.c),esc(x.name),x.formula)).join('')}</div>`:'<span class="sub">見つかりませんでした</span>'}</div>`}
+    h+=`<div class="fx"><b>行の整理</b><div class="checks">${chk('data-bind="clean.blank"',k.blank,`途中の空白行を削除（${an.blank.length}行）`)}${chk('data-bind="clean.dup"',k.dup,`重複行を削除（全列が同じ行：${an.dup}件）`)}</div>${k.dup?`<div class="sub" style="margin-top:6px">重複とみなす列（選ばなければ全列が同じ行）</div><div class="checks row2">${an.cols.map(x=>chk(`data-multi="clean.dupKey" value="${x.c}"`,k.dupKey.includes(x.c),esc(x.name))).join('')}</div>`:''}</div></div>
+    <div class="fld"><span>どこを直す？</span><div class="radio">${radio('cplace','new','新しいシートに整えた表を作る（おすすめ）',k.place)}${radio('cplace','inplace','元の表を直接直す（先にコピーを作る）',k.place)}</div></div>
+    <div class="checks">${chk('data-bind="clean.mark"',k.mark,'直したセルに色を付け、「変更履歴」シートに残す')}</div>`}
+  else{const k=Q.check,dd=an.cols.filter(x=>x.role==='date'||x.type==='date');
+    h+=`<div class="fld"><span>チェックする行（任意。例：「区分」が「出勤」の行だけ）</span>${condsUI('check')}</div><div class="fixes">
+    <div class="fx">${chk('data-bind="check.reqOn"',k.reqOn,'<b>未入力（空白）</b>')}<div class="checks row2">${an.cols.filter(x=>x.type!=='empty').map(x=>chk(`data-multi="check.req" value="${x.c}"`,k.req.includes(x.c),esc(x.name)+(x.k.emp?`<span class="sub">（空白${x.k.emp}）</span>`:''))).join('')}</div></div>
+    <div class="fx">${chk('data-bind="check.limOn"',k.limOn,'<b>上限を超える数値</b>')}<div class="sel"><label>列<select data-bind="check.limC">${colOpts(k.limC,nums)}</select></label><label>上限（この値を超えたら）<input data-bind="check.limV" inputmode="numeric" value="${esc(k.limV)}" placeholder="例：15000"></label></div></div>
+    <div class="fx">${chk('data-bind="check.odOn"',k.odOn,'<b>期限切れ（未完了）</b>')}<div class="sel"><label>期限の列<select data-bind="check.odD">${colOpts(k.odD,x=>dd.includes(x))}</select></label><label>状態の列（任意）<select data-bind="check.odS">${colOpts(k.odS,x=>!/money|num|pct|time|date|empty/.test(x.type),'使わない')}</select></label><label>完了を表す値<input data-bind="check.odV" value="${esc(k.odV)}" placeholder="例：完了"></label></div></div>
+    <div class="fx">${chk('data-bind="check.dupOn"',k.dupOn,`<b>重複している行</b>（全列が同じ行：${an.dup}件）`)}<div class="sub">重複とみなす列（選ばなければ全列）</div><div class="checks row2">${an.cols.map(x=>chk(`data-multi="check.dup" value="${x.c}"`,k.dup.includes(x.c),esc(x.name))).join('')}</div></div>
+    <div class="fx">${chk('data-bind="check.listOn"',k.listOn,'<b>決められた値以外</b>（プルダウンの選択肢など）')}<div class="sel"><label>列<select data-bind="check.listC">${colOpts(k.listC,x=>x.valList||x.role==='cat'||x.role==='status')}</select></label></div>${k.listC!==''&&colOf(k.listC)&&!colOf(k.listC).valList?`<p class="sub">この列には入力規則がないため、指示文では「（値の一覧）」になります。補足欄に正しい値を書いてください。</p>`:''}</div></div>
+    <div class="sel"><label>結果の出し方<select data-bind="check.how">${opt('both','セルに色＋一覧シート',k.how)}${opt('color','セルに色を付けるだけ',k.how)}${opt('list','一覧シートを作るだけ',k.how)}</select></label><label>色<select data-bind="check.color">${['黄色','薄い赤','オレンジ'].map(c=>opt(c,c,k.color)).join('')}</select></label></div>`}
+  $('#det').innerHTML=h}
+
+/* ---------- ③ 仕上がり ---------- */
+function renderOut(){const c=Q.cat,o=Q.out,f=Q.filter;let h='';
+  const canBook=c==='agg'||(c==='filter'&&f.mode==='extract'),canSheet=!(c==='filter'&&f.mode!=='extract')&&!(c==='check'&&Q.check.how==='color')&&!(c==='clean'&&Q.clean.place==='inplace');
+  if(!canBook&&o.place==='book')o.place='sheet';
+  if(canSheet){if(canBook)h+=`<div class="fld"><span>書き出し先</span><div class="radio">${radio('oplace','sheet','このブックの新しいシート',o.place)}${radio('oplace','book','別のブック（.xlsx）に保存',o.place)}</div></div>`;
+    h+=`<label class="fl">${o.place==='book'?'ファイル名のもと':'シート名'}<input id="outName" value="${esc(o.edited?o.name:defaultOut())}" maxlength="31"></label>`;
+    if(o.place==='sheet'&&c!=='check')h+=`<div class="fld"><span>2回目以降に実行したとき</span><div class="radio">${radio('rerun','rebuild','同じシートを作り直す',o.rerun)}${radio('rerun','dated','日時つきの新しいシートを作る',o.rerun)}</div></div>`}
+  if(c==='agg')h+=`<div class="fld"><span>グラフ</span><div class="pills">${[['none','作らない'],['bar','棒グラフ'],['line','折れ線グラフ']].map(g=>pill('graph',g[0],g[1],o.graph)).join('')}</div></div>`;
+  h+=`<div class="fld"><span>実行のしかた</span><div class="radio">${radio('trig','button','ボタンを押して実行（おすすめ）',o.trig)}${radio('trig','manual','マクロの一覧（Alt+F8）から実行',o.trig)}${radio('trig','open','ブックを開いたときに自動で実行',o.trig)}</div></div>`;
+  $('#outF').innerHTML=h;
+  const pv=preview();$('#pv').innerHTML=pv.h.length?`<table class="pvt"><thead><tr>${pv.h.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${pv.rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'';
+  $('#pvNote').textContent=pv.note||'';$('#pvMask').textContent=Q.mask==='mask'?'（指示文と同じく伏せ字で表示しています）':''}
+
+/* ---------- ④ 作り方と指示文 ---------- */
+function renderHow(){$('#ver').value=Q.env.ver;$('#os').innerHTML=[['win','Windows'],['mac','Mac']].map(x=>pill('os',x[0],x[1],Q.env.os)).join('');
+  $$('#mask input').forEach(i=>i.checked=i.value===Q.mask);$('#maskWarn').classList.toggle('hide',Q.mask!=='raw');$('#two').checked=Q.two;
+  $('#safe').innerHTML=SAFE.map(([k,t])=>chk(`data-safe="${k}"`,Q.safe[k],esc(k==='keep'?'元データは変更しない（表記をそろえる・チェックのときは内容に合わせて調整）':t))).join('')}
+function renderPrompt(){if(!S.an)return;S.M=makeMasker(Q.mask);const steps=buildPrompt();if(Q.step>=steps.length)Q.step=0;
+  $('#stepBar').innerHTML=steps.length>1?steps.map((_,i)=>`<button type="button" data-st="${i}" aria-pressed="${i===Q.step}">${i?'手順2：コードを書いてもらう':'手順1：仕様を確認してもらう'}</button>`).join(''):'';
+  const o=$('#out'),nv=steps[Q.step].replace(/\n{3,}/g,'\n\n');if(o.value&&o.value!==nv){o.classList.add('flash');clearTimeout(o._t);o._t=setTimeout(()=>o.classList.remove('flash'),700)}o.value=nv;
+  $('#cnt').textContent=`${nv.length.toLocaleString()}文字`;
+  $('#src').textContent=`この指示文の元：${S.book.fileName}／シート「${S.an.sheet.name}」（${new Date().toLocaleTimeString('ja-JP')} 更新）`;
+  $('#fixOut').value=buildFix()}
+function renderAll(){if(!S.an)return;S.M=makeMasker(Q.mask);renderSheet();renderWant();renderOut();renderHow();renderPrompt();renderGuide()}
+function light(){if(!S.an)return;S.M=makeMasker(Q.mask);renderOut();renderPrompt();renderGuide()}
+
+/* ---------- ⑤ 導入ガイド ---------- */
+function svgVbe(tw){const hi='var(--hot)',ink='var(--ink)',sub='var(--sub)',ln='var(--line)',cd='var(--card)';const tb=tw?'ThisWorkbook':'Module1';
+  return`<svg viewBox="0 0 560 240" role="img" aria-label="VBAの画面：${tw?'左の一覧のThisWorkbookをダブルクリックして、右にコードを貼る':'挿入メニューから標準モジュールを選び、右にコードを貼る'}" class="ill">
+  <rect x="1" y="1" width="558" height="238" rx="8" fill="${cd}" stroke="${ln}"/><rect x="1" y="1" width="558" height="24" rx="8" fill="${ln}"/><text x="12" y="17" font-size="12" fill="${ink}">Microsoft Visual Basic for Applications</text>
+  <text x="12" y="42" font-size="12" fill="${sub}">ファイル　編集　表示</text>${tw?'':`<rect x="134" y="29" width="40" height="20" rx="4" fill="${hi}" opacity=".18" stroke="${hi}"/>`}<text x="140" y="43" font-size="12" fill="${ink}">挿入</text><text x="182" y="42" font-size="12" fill="${sub}">書式　デバッグ　実行</text>
+  ${tw?'':`<rect x="134" y="50" width="150" height="70" rx="4" fill="${cd}" stroke="${ln}"/><text x="146" y="70" font-size="12" fill="${sub}">ユーザー フォーム</text><rect x="138" y="77" width="142" height="20" rx="3" fill="${hi}" opacity=".2" stroke="${hi}"/><text x="146" y="91" font-size="12" font-weight="700" fill="${ink}">標準モジュール</text><text x="146" y="112" font-size="12" fill="${sub}">クラス モジュール</text>`}
+  <rect x="10" y="56" width="${tw?200:116}" height="174" rx="4" fill="none" stroke="${ln}"/><text x="18" y="76" font-size="11.5" fill="${ink}">VBAProject${tw?' (ファイル名)':''}</text>${tw?'':`<text x="18" y="92" font-size="11" fill="${sub}">(ファイル名)</text>`}
+  ${tw?`<text x="26" y="96" font-size="11.5" fill="${sub}">Microsoft Excel Objects</text><text x="38" y="116" font-size="11.5" fill="${sub}">Sheet1 (シート名)</text><rect x="34" y="122" width="110" height="20" rx="3" fill="${hi}" opacity=".2" stroke="${hi}"/><text x="40" y="136" font-size="11.5" font-weight="700" fill="${ink}">ThisWorkbook</text><text x="40" y="158" font-size="11" fill="${hi}">↑ ダブルクリック</text>`:`<text x="26" y="118" font-size="11.5" fill="${sub}">標準モジュール</text><rect x="34" y="126" width="76" height="20" rx="3" fill="${hi}" opacity=".2" stroke="${hi}"/><text x="40" y="140" font-size="11.5" font-weight="700" fill="${ink}">Module1</text>`}
+  <rect x="${tw?220:300}" y="56" width="${tw?330:250}" height="174" rx="4" fill="none" stroke="${hi}" stroke-dasharray="5 4"/><text x="${tw?232:312}" y="80" font-size="12" font-weight="700" fill="${hi}">ここにコードを全部貼り付ける</text>
+  <text x="${tw?232:312}" y="104" font-size="11.5" fill="${sub}" font-family="Consolas,monospace">Option Explicit</text><text x="${tw?232:312}" y="124" font-size="11.5" fill="${sub}" font-family="Consolas,monospace">${tw?'Private Sub Workbook_Open()':'Sub 集計する()'}</text><text x="${tw?248:328}" y="144" font-size="11.5" fill="${sub}" font-family="Consolas,monospace">' ...</text><text x="${tw?232:312}" y="164" font-size="11.5" fill="${sub}" font-family="Consolas,monospace">End Sub</text></svg>`}
+function svgSave(mac){const hi='var(--hot)',ink='var(--ink)',sub='var(--sub)',ln='var(--line)',cd='var(--card)';
+  return`<svg viewBox="0 0 560 150" role="img" aria-label="保存の画面：ファイルの種類をExcel マクロ有効ブックにして保存" class="ill"><rect x="1" y="1" width="558" height="148" rx="8" fill="${cd}" stroke="${ln}"/><text x="16" y="26" font-size="12.5" font-weight="700" fill="${ink}">名前を付けて保存</text>
+  <text x="16" y="58" font-size="12" fill="${sub}">ファイル名</text><rect x="120" y="44" width="300" height="22" rx="4" fill="none" stroke="${ln}"/><text x="128" y="59" font-size="12" fill="${ink}">売上明細</text>
+  <text x="16" y="94" font-size="12" fill="${sub}">${mac?'ファイル形式':'ファイルの種類'}</text><rect x="120" y="80" width="300" height="22" rx="4" fill="${hi}" opacity=".16" stroke="${hi}" stroke-width="2"/><text x="128" y="95" font-size="12" font-weight="700" fill="${ink}">Excel マクロ有効ブック (${mac?'.xlsm':'*.xlsm'})</text><text x="430" y="95" font-size="11.5" fill="${hi}">← これを選ぶ</text>
+  <rect x="440" y="114" width="100" height="26" rx="5" fill="${ink}"/><text x="490" y="131" font-size="12" text-anchor="middle" fill="${cd}">保存</text></svg>`}
+function renderGuide(){const mac=Q.env.os==='mac',t=Q.out.trig,tw=t==='open';
+  $('#gOs').innerHTML=[['win','Windows'],['mac','Mac']].map(x=>pill('os',x[0],x[1],Q.env.os)).join('');
+  $('#gTrig').innerHTML=[['button','ボタンで実行'],['manual','一覧から実行'],['open','開いたときに自動']].map(x=>pill('gtrig',x[0],x[1],t)).join('');
+  const G=[];
+  G.push(['元のファイルをコピーしておく',`マクロの結果は「元に戻す」（${mac?'⌘+Z':'Ctrl+Z'}）で戻せません。`+'試す前に、ファイルのコピーを作っておきます。']);
+  G.push(['「開発」タブを出す（初回だけ）',mac?'Excel → 環境設定 → リボンとツールバー → 右側の「開発」にチェックを入れて保存。':'ファイル → オプション → リボンのユーザー設定 → 右側の「開発」にチェックを入れて OK。']);
+  G.push(['VBAの画面を開く',mac?'ツール → マクロ → Visual Basic Editor（または 開発 → Visual Basic）。':'Alt + F11 を押します（または 開発 → Visual Basic）。']);
+  G.push(tw?['ThisWorkbook にコードを貼る','左の一覧で、自分のファイル名の下にある「ThisWorkbook」をダブルクリック。右の白い画面に、AIが書いたコードを全部貼り付けます。',svgVbe(true)]:['標準モジュールを作ってコードを貼る','左の一覧で自分のファイル名「VBAProject (ファイル名)」を選び、メニューの 挿入 → 標準モジュール。右の白い画面に、AIが書いたコードを全部貼り付けます。',svgVbe(false)]);
+  G.push(['.xlsm 形式で保存する',(mac?'ファイル → 名前を付けて保存 → ファイル形式':'F12（名前を付けて保存）→ ファイルの種類')+'を「Excel マクロ有効ブック」にして保存します。.xlsx のままだとマクロが消えます。',svgSave(mac)]);
+  if(t==='button')G.push(['ボタンを置いて実行する','Excelに戻り、開発 → 挿入 → ボタン（フォームコントロール）を選んでシート上をドラッグ。出てきた一覧でマクロ名（AIが教えてくれた名前）を選んで OK。ボタンを押すと実行されます。'+(mac?'Mac版でもボタンは使えます。':'')]);
+  else if(t==='manual')G.push(['一覧から実行する',mac?'Excelに戻り、ツール → マクロ → マクロ… でマクロ名を選んで「実行」。':'Excelに戻り、Alt + F8 → マクロ名を選んで「実行」。']);
+  else G.push(['開き直して実行する',mac?'保存して閉じ、もう一度開きます。マクロを有効にするか聞かれたら「マクロを有効にする」を選ぶと、自動で実行されます。':'保存して閉じ、もう一度開きます。上に黄色い帯が出たら「コンテンツの有効化」を押すと、自動で実行されます。']);
+  G.push(['結果を確かめる','AIが書いた「動作確認のしかた」を見て、結果を確かめます。うまくいかなければ、下の「動かなかったとき」で修正の依頼文を作れます。']);
+  $('#gSteps').innerHTML=G.map((g,i)=>`<li><label class="gchk"><input type="checkbox"><span><b>${esc(g[0])}</b><span class="sub">${esc(g[1])}</span></span></label>${g[2]||''}</li>`).join('');
+  $('#gMac').classList.toggle('hide',!mac)}
+
+/* ---------- イベント ---------- */
+$('#file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';openFile(f)});
+const dz=$('#drop');['dragover','dragenter'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('on')}));['dragleave','drop'].forEach(t=>dz.addEventListener(t,()=>dz.classList.remove('on')));
+dz.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});
+$('#pasteBtn').addEventListener('click',()=>{$('#pasteP').classList.toggle('hide');$('#pasteT').focus()});
+$('#pasteGo').addEventListener('click',()=>{const t=$('#pasteT').value;if(!t.trim()){$('#err').textContent='貼り付ける表がありません';return}
+  const g=parseDelim(t),st=$('#pasteA').value.trim().toUpperCase()||'A1';if(!refRC(st)){$('#err').textContent='左上のセルは「A1」「B3」のように入れてください';return}
+  $('#err').textContent='';load(textBook(g,'貼り付けた表','paste',sheetNameOK($('#pasteN').value.trim()||'Sheet1'),st));$('#pasteP').classList.add('hide')});
+$$('[data-demo]').forEach(b=>b.addEventListener('click',()=>{$('#err').textContent='';load(makeDemo(b.dataset.demo))}));
+$('#reset').addEventListener('click',()=>{S.book=null;S.an=null;$('#main').classList.add('hide');$('#fixSec').classList.add('hide');$('#out').value='';window.scrollTo({top:0,behavior:'smooth'})});
+$('#hdrSel').addEventListener('change',e=>{S.hdr[S.si]=+e.target.value;analyze();initQ();renderAll()});
+$('#shName').addEventListener('input',e=>{const v=sheetNameOK(e.target.value.trim()||'Sheet1');S.an.sheet.name=v;light()});
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+  if(d.si!=null){S.si=+d.si;S.refs.delete(S.si);analyze();initQ();renderAll();return}
+  if(d.hdr!=null){S.hdr[S.si]=+d.hdr;analyze();initQ();renderAll();return}
+  if(d.cand!=null){const c=candidates()[+d.cand];Q.cat=c.cat;c.f();Q.out.edited=false;Q.step=0;renderAll();$('#det').scrollIntoView({behavior:'smooth',block:'center'});return}
+  if(d.cat){Q.cat=d.cat;Q.out.edited=false;Q.step=0;renderAll();return}
+  if(d.calc){Q.agg.calc=d.calc;renderAll();return}
+  if(d.fmode){Q.filter.mode=d.fmode;Q.out.edited=false;renderAll();return}
+  if(d.graph){Q.out.graph=d.graph;renderAll();return}
+  if(d.os){Q.env.os=d.os;S.an?renderAll():renderGuide();return}
+  if(d.gtrig){Q.out.trig=d.gtrig;S.an?renderAll():renderGuide();return}
+  if(d.addc){const a=getP(d.addc+'.conds'),x=S.an.cols.find(c=>c.type!=='empty');a.push({c:x.c,op:opsFor(x)[0],v:''});renderAll();return}
+  if(d.delc){getP(d.delc+'.conds').splice(+d.i,1);renderAll();return}
+  if(d.st!=null){Q.step=+d.st;renderPrompt();return}});
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(!S.an)return;
+  if(d.role!=null){const x=colOf(d.role);if(x){x.role=t.value;renderAll()}return}
+  if(d.ref!=null){t.checked?S.refs.add(+d.ref):S.refs.delete(+d.ref);light();return}
+  if(d.bind&&t.tagName==='INPUT'&&t.type!=='checkbox')return;
+  if(d.bind){const colKey=/\.(limC|odD|odS|listC|split|sortC)$/.test(d.bind);
+    setP(d.bind,t.type==='checkbox'?t.checked:colKey?(t.value===''?'':+t.value):t.value);if(/^agg\.(row|col)$/.test(d.bind)||d.bind==='filter.split')Q.out.edited=false;renderAll();return}
+  if(d.multi){let a=getP(d.multi);if(a==='all')a=[];const v=t.value==='count'?'count':+t.value;a=t.checked?[...a.filter(x=>x!==v),v]:a.filter(x=>x!==v);
+    if(d.multi==='agg.vals'&&a.includes('count')&&a.length>1&&v==='count')a=['count'];else if(d.multi==='agg.vals')a=a.length>1?a.filter(x=>x!=='count'):a;
+    setP(d.multi,a);renderAll();return}
+  if(d.fix){const a=Q.clean.fix[d.fix]||[],v=+t.value;Q.clean.fix[d.fix]=t.checked?[...a,v]:a.filter(x=>x!==v);renderAll();return}
+  if(d.cond&&d.f!=='v'){const q=getP(d.cond+'.conds')[+d.i];q[d.f]=d.f==='c'?+t.value:t.value;if(d.f==='c'){const x=colOf(q.c);q.op=opsFor(x)[0];q.v=''}renderAll();return}
+  if(d.safe){Q.safe[d.safe]=t.checked;renderPrompt();return}
+  if(t.name==='fcols'){Q.filter.cols=t.value==='all'?'all':S.an.cols.map(x=>x.c);renderAll();return}
+  if(t.name==='cplace'){Q.clean.place=t.value;renderAll();return}
+  if(t.name==='oplace'){Q.out.place=t.value;renderAll();return}
+  if(t.name==='rerun'){Q.out.rerun=t.value;light();return}
+  if(t.name==='trig'){Q.out.trig=t.value;renderAll();return}
+  if(t.name==='mask'){Q.mask=t.value;renderAll();return}
+  if(t.id==='ver'){Q.env.ver=t.value;renderPrompt();return}
+  if(t.id==='two'){Q.two=t.checked;Q.step=0;renderPrompt();return}
+  if(t.name==='fsym'){Q.fix.sym=t.value;renderPrompt();return}});
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(!S.an)return;
+  if(d.cond&&d.f==='v'){getP(d.cond+'.conds')[+d.i].v=t.value;light();return}
+  if(d.bind&&t.tagName==='INPUT'&&t.type!=='checkbox'){setP(d.bind,t.value);light();return}
+  if(t.id==='outName'){Q.out.name=t.value;Q.out.edited=true;renderPrompt();return}
+  if(t.id==='note'){Q.note=t.value;renderPrompt();return}
+  if(/^fix(Err|Line|Diff)$/.test(t.id)){Q.fix[{fixErr:'err',fixLine:'line',fixDiff:'diff'}[t.id]]=t.value;$('#fixOut').value=buildFix();return}});
+const flash=(el,t)=>{el.textContent=t;clearTimeout(el._t);el._t=setTimeout(()=>el.textContent='',3000)};
+async function copyText(src,msgEl,msg){try{await navigator.clipboard.writeText(src.value);flash(msgEl,msg)}catch(e){src.select();flash(msgEl,'自動でコピーできませんでした。選択された文字を Ctrl+C（Macは ⌘+C）でコピーしてください')}}
+$('#cpy').addEventListener('click',()=>{copyText($('#out'),$('#cpyMsg'),'指示文をコピーしました。AIに貼り付けてください。できたコードの入れ方は下の⑤へ');$('#goGuide').classList.remove('hide')});
+$('#fixCpy').addEventListener('click',()=>copyText($('#fixOut'),$('#fixMsg'),'修正の依頼文をコピーしました。同じAIのチャットに貼り付けてください'));
+renderGuide();
+
+}
+</script>
+</body>
+</html>
